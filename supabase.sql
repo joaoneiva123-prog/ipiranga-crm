@@ -859,3 +859,85 @@ drop policy if exists v_upd on public.vendas;
 create policy v_upd on public.vendas for update to authenticated
   using ((public.is_diretor() or public.is_gerente() or public.is_secretaria()) and public.pode_ver_lead(corretor_id))
   with check ((public.is_diretor() or public.is_gerente() or public.is_secretaria()) and public.pode_ver_lead(corretor_id));
+-- TRAVA DE TELEFONE REPETIDO NOS LEADS
+create or replace function public.tel_chave(t text) returns text language plpgsql immutable as $$
+declare d text := regexp_replace(coalesce(t, ''), '\D', '', 'g');
+begin
+  if length(d) >= 12 and left(d, 2) = '55' then d := substr(d, 3); end if;
+  d := ltrim(d, '0');
+  if length(d) < 10 then return null; end if;
+  return left(d, 2) || right(d, 8);   -- DDD + 8 últimos dígitos (com ou sem o 9)
+end $$;
+create index if not exists leads_tel_chave_idx on public.leads (public.tel_chave(tel));
+
+create or replace function public.leads_tel_unico() returns trigger language plpgsql security definer set search_path = public as $$
+declare k text := public.tel_chave(new.tel); quem text;
+begin
+  if k is null then return new; end if;
+  if tg_op = 'INSERT' and new.origem_id is not null then return new; end if;            -- importação
+  if tg_op = 'UPDATE' and public.tel_chave(old.tel) is not distinct from k then return new; end if;
+  select coalesce(p.nome, '?') into quem from public.leads l left join public.profiles p on p.id = l.corretor_id
+   where public.tel_chave(l.tel) = k and l.id <> new.id limit 1;
+  if found then raise exception 'TELEFONE_DUPLICADO: com %', quem using errcode = '23505'; end if;
+  return new;
+end $$;
+drop trigger if exists trg_leads_tel_unico on public.leads;
+create trigger trg_leads_tel_unico before insert or update of tel on public.leads
+  for each row execute function public.leads_tel_unico();
+
+-- consulta para o corretor saber que o telefone já existe (mesmo sendo lead de outro)
+create or replace function public.lead_por_telefone(p_tel text, p_ignorar uuid default null) returns json
+language plpgsql stable security definer set search_path = public as $$
+declare r record;
+begin
+  if auth.uid() is null or not public.is_ativo() then return json_build_object('existe', false); end if;
+  select l.id, l.nome, l.etapa, l.corretor_id, p.nome as corretor into r
+    from public.leads l left join public.profiles p on p.id = l.corretor_id
+   where public.tel_chave(l.tel) = public.tel_chave(p_tel) and (p_ignorar is null or l.id <> p_ignorar)
+   order by l.criado desc limit 1;
+  if not found then return json_build_object('existe', false); end if;
+  if public.pode_ver_lead(r.corretor_id) then
+    return json_build_object('existe', true, 'id', r.id, 'nome', r.nome, 'etapa', r.etapa, 'corretor', r.corretor);
+  end if;
+  return json_build_object('existe', true, 'corretor', r.corretor);   -- de outro corretor: sem dados do cliente
+end $$;
+revoke all on function public.lead_por_telefone(text, uuid) from public, anon;
+grant execute on function public.lead_por_telefone(text, uuid) to authenticated;
+
+-- site: telefone repetido não vira lead novo
+create or replace function public.site_lead(p_nome text, p_tel text, p_email text default null, p_msg text default null, p_codigo text default null)
+returns json language plpgsql security definer set search_path = public as $$
+declare v_imo public.imoveis; v_camp public.campanhas; lista uuid[]; n int; v_cor uuid; v_id uuid; v_txt text;
+begin
+  if length(coalesce(trim(p_nome), '')) < 2 or length(regexp_replace(coalesce(p_tel, ''), '\D', '', 'g')) < 10 then raise exception 'dados inválidos'; end if;
+  if length(coalesce(p_msg, '')) > 2000 or length(p_nome) > 120 then raise exception 'texto muito longo'; end if;
+  -- evita duplicado/robô: mesmo telefone nos últimos 10 minutos
+  -- telefone já cadastrado: não cria outro lead, só anota o novo contato no lead existente
+  select id into v_id from public.leads where public.tel_chave(tel) = public.tel_chave(p_tel) order by criado desc limit 1;
+  if v_id is not null then
+    update public.leads set atualizado = now(), notas = notas || jsonb_build_array(jsonb_build_object(
+      't', '🌐 Entrou em contato de novo pelo site' || coalesce(E'\n' || nullif(p_msg, ''), ''), 'em', floor(extract(epoch from now()) * 1000), 'por', 'Site'))
+     where id = v_id;
+    return json_build_object('ok', true, 'repetido', true);
+  end if;
+  if p_codigo is not null then select * into v_imo from public.imoveis where codigo = p_codigo or id::text = p_codigo limit 1; end if;
+  -- roleta da campanha de origem "Site" (se existir e estiver ativa); senão vai para o diretor geral
+  select * into v_camp from public.campanhas where ativa and (origem = 'Site' or nome ilike 'site%' or padrao)
+    order by (origem = 'Site' or nome ilike 'site%') desc, criado limit 1 for update;
+  if found then
+    select array_agg(x order by ord) into lista from unnest(v_camp.participantes) with ordinality as t(x, ord)
+      join public.profiles p on p.id = t.x where p.ativo and not (t.x = any(v_camp.pausados));
+    n := coalesce(array_length(lista, 1), 0);
+    if n > 0 then v_cor := lista[(v_camp.ponteiro % n) + 1]; update public.campanhas set ponteiro = ponteiro + 1 where id = v_camp.id; end if;
+  end if;
+  if v_cor is null then select id into v_cor from public.profiles where master and ativo order by criado limit 1; end if;
+  if v_cor is null then select id into v_cor from public.profiles where papel = 'diretor' and ativo order by criado limit 1; end if;
+  v_txt := '🌐 Contato pelo site' || coalesce(E'\nImóvel: ' || v_imo.codigo || ' – ' || v_imo.titulo, '') || coalesce(E'\nE-mail: ' || nullif(p_email, ''), '') || coalesce(E'\n' || nullif(p_msg, ''), '');
+  insert into public.leads (corretor_id, nome, tel, etapa, origem, busca, data, imovel_id, campanha_id, notas)
+  values (v_cor, trim(p_nome), trim(p_tel), 'novo', 'Site', v_imo.titulo, current_date, v_imo.id, v_camp.id,
+          jsonb_build_array(jsonb_build_object('t', v_txt, 'em', floor(extract(epoch from now()) * 1000), 'por', 'Site')))
+  returning id into v_id;
+  return json_build_object('ok', true);
+end $$;
+revoke all on function public.site_lead(text, text, text, text, text) from public;
+grant execute on function public.site_lead(text, text, text, text, text) to anon, authenticated;

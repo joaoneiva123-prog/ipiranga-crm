@@ -156,6 +156,7 @@ header .brand{cursor:pointer}
 .vfbar{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px;align-items:center}.vfbar input{background:#1f1f1f;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;min-width:0}
 .vfbar>input{flex:1 1 180px}.vfbar .par{display:flex;align-items:center;gap:5px}.vfbar .par span{font-size:12px;color:var(--muted);white-space:nowrap}.vfbar .par input{width:92px}
 .vftot{margin-top:10px;font-size:13px;color:var(--muted)}
+.dupbox{margin-top:6px;background:#3b1717;border:1px solid #7f1d1d;color:#fecaca;border-radius:9px;padding:8px 10px;font-size:13px;line-height:1.45}.dupbox .btn{margin-left:6px}
 .ro .gx,.ro .gc:not(span),.ro .upl,.ro label.chk,.ro .cepbtn{display:none!important}.ro input:disabled,.ro select:disabled,.ro textarea:disabled{opacity:1;color:var(--text);cursor:default}
 .selbusca{margin-bottom:6px;width:100%}.selbusca.nada{border-color:var(--red)!important}
 .slabox{margin:12px 22px 0;background:#3b1717;border:1px solid #7f1d1d;border-radius:14px;padding:12px 14px}.slatit{font-weight:800}.slasub{font-size:13px;color:#fca5a5;margin:2px 0 8px}
@@ -403,7 +404,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
   <div class="mhead"><h2 id="mlTitle">Novo lead</h2><button class="x" data-close>×</button></div>
   <div class="mbody">
     <div class="f"><label>Nome</label><input id="mlNome"></div>
-    <div class="f"><label>WhatsApp / Telefone</label><input id="mlTel" placeholder="(62) 9 9999-9999"></div>
+    <div class="f"><label>WhatsApp / Telefone</label><input id="mlTel" placeholder="(62) 9 9999-9999"><div id="mlDup" class="dupbox hide"></div></div>
     <div class="f" id="mlEtapaBox"><label>Etapa</label><select id="mlEtapa"></select></div>
     <div class="f"><label>Origem</label><select id="mlOrigem"><option value="">—</option><option>WhatsApp</option><option>Instagram</option><option>Meta Ads</option><option>Indicação</option><option>Portal</option><option>Placa</option><option>Ligação</option><option>Outro</option></select></div>
     <div class="f" id="mlDataBox"><label id="mlDataL">Próximo contato</label><input type="date" id="mlData">
@@ -531,7 +532,7 @@ const num=s=>{if(s===''||s==null)return null;s=String(s).replace(/[R$\s]/g,'');i
 const int=s=>s===''||s==null?null:parseInt(s,10);
 const opts=(arr,sel)=>arr.map(o=>typeof o==='string'?`<option ${o===sel?'selected':''}>${esc(o)}</option>`:`<option value="${esc(o.v)}" ${o.v===sel?'selected':''}>${esc(o.t)}</option>`).join('');
 function toast(t){const el=$('toast');el.textContent=t;el.style.display='block';clearTimeout(el._t);el._t=setTimeout(()=>el.style.display='none',2400)}
-function falha(e){console.error(e);toast('Erro: '+(e?.message||'não consegui salvar'))}
+function falha(e){console.error(e);const m=e?.message||'';if(/TELEFONE_DUPLICADO/.test(m))return toast('⚠️ Este telefone já está cadastrado em outro lead'+(m.split('TELEFONE_DUPLICADO:')[1]?' ('+m.split('TELEFONE_DUPLICADO:')[1].trim()+')':'')+'. Não foi salvo.');toast('Erro: '+(m||'não consegui salvar'))}
 
 /* ================= ESTADO ================= */
 const S={camp:[],capt:[],cFiltro:'todos',cBusca:'',me:null,perfis:[],leads:[],imoveis:[],fin:[],vendas:[],vAno:new Date().getFullYear(),vMes:'',vCor:'',vf:{cli:'',uni:'',vmin:'',vmax:'',cmin:'',cmax:''},vOrd:{k:'data',d:-1},view:'dash',lFiltro:'todos',lBusca:'',lCor:'',fTab:'comissoes'};
@@ -728,11 +729,23 @@ bd.addEventListener('drop',async e=>{const col=e.target.closest('.col');if(!col|
 
 /* modal lead */
 let mlId=null,mlNotas=[];
+/* ---- trava de telefone repetido: mesma chave = DDD + 8 últimos dígitos (com ou sem o 9) */
+function telChave(t){let d=soDig(t);if(d.length>=12&&d.startsWith('55'))d=d.slice(2);d=d.replace(/^0+/,'');return d.length>=10?d.slice(0,2)+d.slice(-8):null}
+async function telDuplicado(tel,ignorar){const k=telChave(tel);if(!k)return null;
+  const L=S.leads.find(x=>x.id!==ignorar&&telChave(x.tel)===k);if(L)return{id:L.id,nome:L.nome,corretor:nomeDe(L.corretor_id),etapa:L.etapa,visivel:true};
+  try{const{data,error}=await sb.rpc('lead_por_telefone',{p_tel:tel,p_ignorar:ignorar||null});if(!error&&data&&data.existe)return{...data,visivel:false}}catch(_){}return null}
+async function checarTel(){const box=$('mlDup'),tel=$('mlTel').value,orig=mlId?S.leads.find(x=>x.id===mlId)?.tel:null;
+  if(mlId&&telChave(tel)===telChave(orig)){box.classList.add('hide');return null}
+  const d=await telDuplicado(tel,mlId);if(!d){box.classList.add('hide');return null}
+  const et=ETAPAS.find(e=>e.id===d.etapa)?.nome||d.etapa||'';
+  box.innerHTML=`⚠️ <b>Telefone já cadastrado</b>${d.nome?`: ${esc(d.nome)}`:''} · corretor <b>${esc(d.corretor||'?')}</b>${et?` · ${esc(et)}`:''}${d.visivel?` <button type="button" class="btn ghost sm" id="mlDupAbrir">Abrir esse lead</button>`:'<br><small>Fale com a gestão para transferir, se for o caso.</small>'}`;
+  box.classList.remove('hide');if($('mlDupAbrir'))$('mlDupAbrir').onclick=()=>{fecharOv();setTimeout(()=>abrirLead(d.id),50)};return d}
+$('mlTel').addEventListener('input',()=>{clearTimeout(S._telT);S._telT=setTimeout(checarTel,450)});
 $('mlEtapa').innerHTML=ETAPAS.map(e=>`<option value="${e.id}">${e.ico} ${esc(e.nome)}</option>`).join('');
 $('mlEtapa').onchange=()=>{$('mlDataL').textContent=ETAPAS.find(x=>x.id===$('mlEtapa').value).data||'Próximo contato'};
 $('mlQuick').onclick=e=>{const b=e.target.closest('button');if(b)$('mlData').value=b.dataset.d==='x'?'':addDias(+b.dataset.d)};
 $('lNovo').onclick=()=>abrirLead(null);
-function abrirLead(id){const c=id?S.leads.find(x=>x.id===id):null;if(id&&!c)return;mlId=c?.id||null;mlNotas=[...(c?.notas||[])];
+function abrirLead(id){const c=id?S.leads.find(x=>x.id===id):null;if(id&&!c)return;$('mlDup').classList.add('hide');mlId=c?.id||null;mlNotas=[...(c?.notas||[])];
   $('mlTitle').textContent=c?c.nome:'Novo lead';$('mlNome').value=c?.nome||'';$('mlTel').value=c?.tel||'';
   $('mlEtapa').value=c?.etapa||'novo';$('mlEtapa').onchange();
   ['mlEtapaBox','mlDataBox','mlHoraBox'].forEach(id=>$(id).classList.toggle('hide',!c)); // cadastro novo: só os dados; entra em Novo lead
@@ -749,6 +762,7 @@ $('mlNotas').onclick=e=>{const b=e.target.closest('.del');if(b){mlNotas.splice(+
 function addNota(){const t=$('mlNText').value.trim();if(!t)return;mlNotas.push({t,em:Date.now(),por:S.me.nome.split(' ')[0]});$('mlNText').value='';notasR()}
 $('mlNAdd').onclick=addNota;$('mlNText').onkeydown=e=>{if(e.key==='Enter'&&!e.shiftKey){e.preventDefault();addNota()}};
 $('mlSave').onclick=async()=>{const nome=$('mlNome').value.trim();if(!nome){$('mlNome').focus();return toast('Coloque o nome do cliente')}
+  if(await checarTel()){$('mlTel').focus();return toast('⚠️ Telefone já cadastrado. Lead não foi salvo.')}
   if($('mlNText').value.trim())addNota();
   const row={nome,tel:$('mlTel').value.trim(),etapa:$('mlEtapa').value,origem:$('mlOrigem').value||null,data:$('mlData').value||null,hora:$('mlHora').value||null,
     busca:$('mlBusca').value.trim()||null,notas:mlNotas,imovel_id:$('mlImovel').value||null,atualizado:new Date().toISOString()};
