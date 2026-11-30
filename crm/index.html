@@ -456,8 +456,8 @@ td.num,th.num{text-align:right;white-space:nowrap}
     <div class="f s2"><label>Área construída (m²)</label><input id="miA" inputmode="decimal"></div>
     <div class="f s2"><label>Área do terreno (m²)</label><input id="miAT" inputmode="decimal"></div>
     <div class="f s2"><label>Status</label><select id="miStatus"></select></div>
-    <div class="f"><label>Proprietário</label><input id="miProp"></div>
-    <div class="f"><label>Tel. proprietário</label><input id="miPropTel"></div>
+    <div class="f soGestao"><label>Proprietário 🔒</label><input id="miProp"></div>
+    <div class="f soGestao"><label>Tel. proprietário 🔒</label><input id="miPropTel"></div>
     <div class="f"><label>Captador do imóvel</label><select id="miCapt"></select></div>
     <div class="f hide" id="miCaptOutroBox"><label>Nome do captador</label><input id="miCaptNome" placeholder="Parceiro ou corretor externo"></div>
     <div class="f full" id="miGalBox"><label>Fotos <span style="text-transform:none;letter-spacing:0;font-weight:500">· a 1ª é a capa · a marca da Ipiranga entra automaticamente</span></label><div class="gal" id="miGal"></div>
@@ -608,8 +608,13 @@ async function carregar(t){
   let data=[],de=0;
   while(true){const r=await sb.from(t).select('*').order(ord,{ascending:t!=='imoveis',nullsFirst:false}).order('id').range(de,de+999);
     if(r.error){console.error(r.error);return} data=data.concat(r.data); if(r.data.length<1000)break; de+=1000}
+  if(t==='imoveis')await juntarProprietarios(data);
   ({profiles:()=>S.perfis=data,leads:()=>S.leads=data,imoveis:()=>S.imoveis=data,financeiro:()=>S.fin=data,vendas:()=>S.vendas=data,captacoes:()=>S.capt=data,campanhas:()=>S.camp=data})[t]();
 }
+/* dados do proprietário ficam numa tabela à parte, que só gestão/diretoria/secretaria leem */
+async function juntarProprietarios(I){if(!S.me||!gestor())return;let P=[],de=0;
+  while(true){const r=await sb.from('imoveis_proprietario').select('*').range(de,de+999);if(r.error){console.warn(r.error);return}P=P.concat(r.data);if(r.data.length<1000)break;de+=1000}
+  const m=Object.fromEntries(P.map(p=>[p.imovel_id,p]));I.forEach(i=>{const p=m[i.id];if(p){i.proprietario=p.proprietario;i.tel_proprietario=p.tel_proprietario}})}
 async function carregarTudo(){await Promise.all(['profiles','leads','imoveis','financeiro','vendas','captacoes','campanhas'].map(carregar));
   if(jaAvisados===null)jaAvisados=new Set(S.leads.filter(c=>c.corretor_id===S.me.id&&minSemAtend(c)!=null).map(c=>c.id));render()}
 const pend={};
@@ -1169,6 +1174,7 @@ function abrirImo(id){const i=id?S.imoveis.find(x=>x.id===id):null;miId=i?.id||n
   $('miTipo').value=i?.tipo||'Apartamento';$('miFin').value=i?.finalidade||'Venda';$('miStatus').value=i?.status||'Disponível';
   const L=i?S.leads.filter(l=>l.imovel_id===i.id):[];
   $('miLeads').innerHTML=L.length?`<label>Leads interessados</label><div class="meta">${L.map(l=>`<span class="pill br" style="cursor:pointer" data-lead="${l.id}" data-closefirst>${esc(l.nome)}</span>`).join('')}</div>`:'';
+  document.querySelectorAll('#ovImo .soGestao').forEach(e=>e.classList.toggle('hide',!gestor()));
   travar($('ovImo'),!podeEditar());if(!podeEditar())$('miTitle').textContent=(i?.titulo||'Imóvel')+' · somente leitura';
   abrirOv('ovImo',!!i&&isDir());setTimeout(()=>mapaModal(miLat,miLng),60)}
 $('miLeads').onclick=e=>{const p=e.target.closest('[data-lead]');if(p){fecharOv();abrirLead(p.dataset.lead)}};
@@ -1176,9 +1182,11 @@ $('miSave').onclick=async()=>{const titulo=$('miTitulo').value.trim();if(!titulo
   const row={titulo,codigo:$('miCodigo').value.trim()||null,tipo:$('miTipo').value,finalidade:$('miFin').value,bairro:$('miBairro').value.trim()||null,endereco:$('miEnd').value.trim()||null,
     valor:num($('miValor').value),quartos:int($('miQ').value),suites:int($('miS').value),vagas:int($('miV').value),area:num($('miA').value),area_terreno:num($('miAT').value),status:$('miStatus').value,
     captador_id:['','__outro'].includes($('miCapt').value)?null:$('miCapt').value,captador_nome:$('miCapt').value==='__outro'?($('miCaptNome').value.trim()||null):null,
-    proprietario:$('miProp').value.trim()||null,tel_proprietario:$('miPropTel').value.trim()||null,obs:$('miObs').value.trim()||null,descricao:$('miDesc').value.trim()||null,fotos:miFotos,
+    obs:$('miObs').value.trim()||null,descricao:$('miDesc').value.trim()||null,fotos:miFotos,
     cep:$('miCep').value.trim()||null,condominio:$('miCond').value.trim()||null,regiao:$('miReg').value||regiaoDe(miLat,miLng)||null,lat:miLat,lng:miLng,atualizado:new Date().toISOString()};
-  const{error}=await(miId?sb.from('imoveis').update(row).eq('id',miId):sb.from('imoveis').insert(row));if(error)return falha(error);
+  const{data:salvo,error}=await(miId?sb.from('imoveis').update(row).eq('id',miId).select('id'):sb.from('imoveis').insert(row).select('id'));if(error)return falha(error);
+  const iid=miId||salvo?.[0]?.id;
+  if(iid&&gestor()){const{error:e2}=await sb.from('imoveis_proprietario').upsert({imovel_id:iid,proprietario:$('miProp').value.trim()||null,tel_proprietario:$('miPropTel').value.trim()||null,atualizado:new Date().toISOString()},{onConflict:'imovel_id'});if(e2)return falha(e2)}
   fecharOv();toast('Imóvel salvo ✓');await carregar('imoveis');render()};
 delHandler('ovImo',async()=>{const{error}=await sb.from('imoveis').delete().eq('id',miId);if(error)return falha(error);await carregar('imoveis');render();toast('Imóvel excluído')});
 

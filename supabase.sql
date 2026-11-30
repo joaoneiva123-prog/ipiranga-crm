@@ -941,3 +941,45 @@ begin
 end $$;
 revoke all on function public.site_lead(text, text, text, text, text) from public;
 grant execute on function public.site_lead(text, text, text, text, text) to anon, authenticated;
+-- DADOS DO PROPRIETÁRIO: só diretoria, gerência e secretaria veem
+create table if not exists public.imoveis_proprietario (
+  imovel_id uuid primary key references public.imoveis(id) on delete cascade,
+  proprietario text,
+  tel_proprietario text,
+  atualizado timestamptz default now()
+);
+alter table public.imoveis_proprietario enable row level security;
+grant select, insert, update, delete on public.imoveis_proprietario to authenticated;
+drop policy if exists ip_all on public.imoveis_proprietario;
+create policy ip_all on public.imoveis_proprietario for all to authenticated
+  using (public.is_diretor() or public.is_gerente() or public.is_secretaria())
+  with check (public.is_diretor() or public.is_gerente() or public.is_secretaria());
+
+-- move o que já existe e apaga da tabela de imóveis (que o corretor lê)
+insert into public.imoveis_proprietario (imovel_id, proprietario, tel_proprietario)
+select id, proprietario, tel_proprietario from public.imoveis
+ where proprietario is not null or tel_proprietario is not null
+on conflict (imovel_id) do update set
+  proprietario = coalesce(excluded.proprietario, imoveis_proprietario.proprietario),
+  tel_proprietario = coalesce(excluded.tel_proprietario, imoveis_proprietario.tel_proprietario);
+update public.imoveis set proprietario = null, tel_proprietario = null
+ where proprietario is not null or tel_proprietario is not null;
+
+-- se algum cadastro (importação, captação) mandar o proprietário na tabela de imóveis, ele é movido na hora
+create or replace function public.imoveis_mover_proprietario() returns trigger
+language plpgsql security definer set search_path = public as $$
+begin
+  if new.proprietario is not null or new.tel_proprietario is not null then
+    insert into public.imoveis_proprietario (imovel_id, proprietario, tel_proprietario)
+    values (new.id, new.proprietario, new.tel_proprietario)
+    on conflict (imovel_id) do update set
+      proprietario = coalesce(excluded.proprietario, imoveis_proprietario.proprietario),
+      tel_proprietario = coalesce(excluded.tel_proprietario, imoveis_proprietario.tel_proprietario),
+      atualizado = now();
+    update public.imoveis set proprietario = null, tel_proprietario = null where id = new.id;
+  end if;
+  return null;
+end $$;
+drop trigger if exists trg_imoveis_proprietario on public.imoveis;
+create trigger trg_imoveis_proprietario after insert or update of proprietario, tel_proprietario on public.imoveis
+  for each row execute function public.imoveis_mover_proprietario();
