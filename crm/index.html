@@ -226,6 +226,8 @@ td.num,th.num{text-align:right;white-space:nowrap}
 .confirm{display:none;gap:8px;align-items:center;font-size:13px;color:var(--red)}
 .toast{position:fixed;bottom:20px;left:50%;transform:translateX(-50%);background:#111;border:1px solid var(--line);padding:10px 18px;border-radius:10px;display:none;z-index:20}
 .chk{display:flex;align-items:center;gap:8px;font-size:14px;margin:6px 0 12px}
+.f label.chk{font-size:14px;color:var(--text);text-transform:none;letter-spacing:0;font-weight:500;line-height:1.35}
+.f input[type=checkbox],.chk input[type=checkbox]{width:18px;height:18px;padding:0;flex:0 0 18px;margin:0;accent-color:var(--brand)}
 @media (max-width:900px){
   header{gap:10px;padding:10px 14px}.clock{display:none}nav{order:3;width:100%;overflow-x:auto}
   .stats{margin-left:0;width:100%;overflow-x:auto}.toolbar,.tabs{padding-left:14px;padding-right:14px}
@@ -237,8 +239,15 @@ td.num,th.num{text-align:right;white-space:nowrap}
 }
 @media (max-width:700px){
   html,body{overflow-x:clip}
-  .stats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(96px,1fr));gap:8px;overflow:visible!important}.stats .stat{min-width:0;padding:8px 6px}.stats .stat b{font-size:19px;white-space:nowrap}.stats .stat small{font-size:10.5px}
-  .toolbar>select,.toolbar>input:not(.search){flex:1 1 calc(50% - 10px);min-width:0}.toolbar>div:not(.stats){flex:1 1 100%;min-width:0;display:flex;gap:8px}.toolbar>div:not(.stats)>input{flex:1;min-width:0}
+  .ov{padding:0;align-items:flex-end}.modal{width:100%;max-height:92dvh;border-radius:18px 18px 0 0}
+  .mhead{padding:16px 16px 4px}.mbody{padding:6px 16px 12px}
+  .mfoot{position:sticky;bottom:0;background:var(--panel);z-index:3;padding:10px 16px calc(10px + env(safe-area-inset-bottom));gap:8px}
+  .mfoot .sp{display:none}.mfoot>.btn,.mfoot>a.btn{flex:1 1 calc(50% - 8px);justify-content:center;text-align:center}
+  .mfoot>a.wa{flex:1 1 calc(50% - 8px);text-align:center;padding:10px;border:1px solid #14532d;border-radius:10px}
+  .nadd{flex-direction:column}.nadd .btn{width:100%}
+  #slaDash{padding:0 10px!important}.slabox{margin:10px 10px 0}
+  .stats{display:grid!important;grid-template-columns:repeat(auto-fit,minmax(70px,1fr));gap:6px;overflow:visible!important}.stats .stat{min-width:0;padding:8px 6px}.stats .stat b{font-size:19px;white-space:nowrap}.stats .stat small{font-size:10.5px}
+  .toolbar>select,.toolbar>input:not(.search){flex:1 1 calc(50% - 10px);min-width:0}.toolbar>div:not(.stats){flex:1 1 100%;min-width:0}.toolbar>div:not(.stats):has(input,select,button){display:flex;gap:8px}.toolbar>div:not(.stats)>input{flex:1;min-width:0}
   nav{display:grid!important;grid-template-columns:repeat(4,1fr);gap:2px;overflow:visible!important}nav button{padding:6px 2px;font-size:12px}
   table.tcard,table.tcard tbody{display:block;background:none}table.tcard thead{display:none}
   table.tcard tr{display:grid;grid-template-columns:1fr 1fr;gap:10px 12px;background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:10px}
@@ -335,7 +344,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
       <input class="search" id="lBusca" placeholder="Buscar nome, telefone, observação…">
       <select class="sel hide" id="lCorretor"></select>
       <select class="sel" id="lPeriodo" title="Filtrar pela data de cadastro do lead">
-        <option value="">📅 Cadastro: qualquer data</option><option value="hoje">Cadastrados hoje</option><option value="ontem">Ontem</option>
+        <option value="">📅 Qualquer data</option><option value="hoje">Cadastrados hoje</option><option value="ontem">Ontem</option>
         <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option><option value="mesant">Mês passado</option><option value="per">Escolher período…</option></select>
       <span id="lPerBox" class="hide" style="display:flex;gap:6px;align-items:center"><input type="date" class="sel" id="lDe" title="De"><span style="color:var(--muted)">até</span><input type="date" class="sel" id="lAte" title="Até"></span>
       <div class="stats">
