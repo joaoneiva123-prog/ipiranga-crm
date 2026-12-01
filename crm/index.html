@@ -597,7 +597,7 @@ async function iniciar(){
   if(error){tela('scrLogin');$('lgMsg').textContent='Banco ainda não configurado: rode o arquivo supabase.sql no Supabase.';return}
   if(!me||!me.ativo){tela('scrPend');return}
   S.me=me; tela('app');
-  $('meNome').textContent=me.nome; $('mePapel').textContent=me.master?'Diretor geral':({diretor:'Diretor',gerente:'Gerente',secretaria:'Secretária',corretor:'Corretor',visualizador:'Diretor · só visualiza leads'})[me.papel]||'Corretor';
+  $('meNome').textContent=me.nome; $('mePapel').textContent=me.master?'Diretor geral':({diretor:'Diretor',gerente:'Gerente',secretaria:'Secretária',corretor:'Corretor',visualizador:'Diretor'})[me.papel]||'Corretor';
   document.body.classList.toggle('so-leitura',me.papel==='visualizador');
   $('navEq').classList.toggle('hide',!isDir());
   $('navFin').textContent=isDir()?'💰 Financeiro':isGer()?'💰 Comissões da equipe':'💰 Minhas comissões';$('navFin').classList.toggle('hide',isSec());$('navRol').classList.toggle('hide',!gestor());$('navCap').classList.toggle('hide',!podeCaptar());
