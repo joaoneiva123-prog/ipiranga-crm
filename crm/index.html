@@ -156,6 +156,8 @@ header .brand{cursor:pointer}
 .vfbar{display:flex;flex-wrap:wrap;gap:8px;margin:4px 0 12px;align-items:center}.vfbar input{background:#1f1f1f;border:1px solid var(--line);color:var(--text);border-radius:8px;padding:8px 10px;font:inherit;font-size:13px;min-width:0}
 .vfbar>input{flex:1 1 180px}.vfbar .par{display:flex;align-items:center;gap:5px}.vfbar .par span{font-size:12px;color:var(--muted);white-space:nowrap}.vfbar .par input{width:92px}
 .vftot{margin-top:10px;font-size:13px;color:var(--muted)}
+.card .dono{font-size:11.5px;color:var(--muted);margin-top:2px}
+body.so-leitura [data-qa]:not([data-qa=wa]),body.so-leitura #ovLead .nadd,body.so-leitura #ovLead [data-del],body.so-leitura #mlQuick,body.so-leitura #slaNotif{display:none!important}
 .dupbox{margin-top:6px;background:#3b1717;border:1px solid #7f1d1d;color:#fecaca;border-radius:9px;padding:8px 10px;font-size:13px;line-height:1.45}.dupbox .btn{margin-left:6px}
 .ro .gx,.ro .gc:not(span),.ro .upl,.ro label.chk,.ro .cepbtn{display:none!important}.ro input:disabled,.ro select:disabled,.ro textarea:disabled{opacity:1;color:var(--text);cursor:default}
 .selbusca{margin-bottom:6px;width:100%}.selbusca.nada{border-color:var(--red)!important}
@@ -548,15 +550,17 @@ const S={camp:[],capt:[],cFiltro:'todos',cBusca:'',me:null,perfis:[],leads:[],im
 const isDir=()=>S.me?.papel==='diretor';
 const isGer=()=>S.me?.papel==='gerente';
 const isSec=()=>S.me?.papel==='secretaria';
+const visual=()=>S.me?.papel==='visualizador'; // vê todos os leads e etapas, sem alterar nada
 const gestor=()=>isDir()||isGer()||isSec();
 const podeEditar=()=>gestor(); // corretor só mexe nos próprios leads
 function travar(el,ro){if(!el)return;el.classList.toggle('ro',ro);el.querySelectorAll('input,select,textarea').forEach(x=>{if(x.type==='search'&&x.classList.contains('selbusca'))return;x.disabled=ro})}
 const podeCaptar=()=>isDir()||isGer()||isSec();
 /* quem o usuário enxerga/gerencia: diretor = todos; gerente = ele + corretores; corretor = só ele */
 const isMaster=()=>!!S.me?.master;
-const equipe=()=>isMaster()?ativos():isDir()?ativos().filter(p=>!p.master):isGer()?ativos().filter(p=>p.papel==='corretor'||p.id===S.me.id):isSec()?ativos().filter(p=>['corretor','gerente'].includes(p.papel)||p.id===S.me.id):ativos().filter(p=>p.id===S.me.id);
+const equipe=()=>isMaster()?atendem():(isDir()||visual())?atendem().filter(p=>!p.master):isGer()?atendem().filter(p=>p.papel==='corretor'||p.id===S.me.id):isSec()?atendem().filter(p=>['corretor','gerente'].includes(p.papel)||p.id===S.me.id):atendem().filter(p=>p.id===S.me.id);
 const nomeDe=id=>S.perfis.find(p=>p.id===id)?.nome||'—';
 const ativos=()=>S.perfis.filter(p=>p.ativo);
+const atendem=()=>ativos().filter(p=>p.papel!=='visualizador');
 
 /* ================= SUPABASE ================= */
 const CFG=window.CRM_CONFIG||{};
@@ -593,14 +597,16 @@ async function iniciar(){
   if(error){tela('scrLogin');$('lgMsg').textContent='Banco ainda não configurado: rode o arquivo supabase.sql no Supabase.';return}
   if(!me||!me.ativo){tela('scrPend');return}
   S.me=me; tela('app');
-  $('meNome').textContent=me.nome; $('mePapel').textContent=me.master?'Diretor geral':({diretor:'Diretor',gerente:'Gerente',secretaria:'Secretária',corretor:'Corretor'})[me.papel]||'Corretor';
+  $('meNome').textContent=me.nome; $('mePapel').textContent=me.master?'Diretor geral':({diretor:'Diretor',gerente:'Gerente',secretaria:'Secretária',corretor:'Corretor',visualizador:'Diretor · só visualiza leads'})[me.papel]||'Corretor';
+  document.body.classList.toggle('so-leitura',me.papel==='visualizador');
   $('navEq').classList.toggle('hide',!isDir());
   $('navFin').textContent=isDir()?'💰 Financeiro':isGer()?'💰 Comissões da equipe':'💰 Minhas comissões';$('navFin').classList.toggle('hide',isSec());$('navRol').classList.toggle('hide',!gestor());$('navCap').classList.toggle('hide',!podeCaptar());
   $('fNovo').classList.toggle('hide',!isDir());
   $('mlCorBox').classList.toggle('hide',!gestor());
   $('miDel').classList.toggle('hide',!isDir());$('iMelhorar').classList.toggle('hide',!isDir());
   $('iNovo').classList.toggle('hide',!podeEditar());$('miSave').classList.toggle('hide',!podeEditar());
-  await carregarTudo(); tempoReal(); setInterval(carregarTudo,120000);
+  if(me.papel==='visualizador'){document.querySelectorAll('#nav [data-v]').forEach(b=>b.classList.toggle('hide',b.dataset.v!=='leads'));$('lNovo').classList.add('hide')}
+  await carregarTudo(); tempoReal(); setInterval(carregarTudo,120000);if(visual())irPara('leads');
   const qLead=new URLSearchParams(location.search).get('lead');if(qLead){history.replaceState(null,'',location.pathname);const L=S.leads.find(x=>x.id===qLead);if(L){irPara('leads');abrirLead(qLead)}else toast('Esse lead não está mais com você')}
 }
 async function carregar(t){
@@ -702,13 +708,13 @@ function periodoCad(){const p=S.lPer||'',h=new Date(),d=n=>{const x=new Date(h);
   if(p==='mes')return[ini,hojeISO()];if(p==='mesant')return[iso(new Date(h.getFullYear(),h.getMonth()-1,1)),iso(new Date(h.getFullYear(),h.getMonth(),0))];
   if(p==='per')return[S.lDe||'0000-01-01',S.lAte||'9999-12-31'];return null}
 const dataCad=c=>c.criado?iso(new Date(c.criado)):'';
-function leadsVis(){let L=S.leads;if(gestor()&&S.lCor)L=L.filter(c=>c.corretor_id===S.lCor);
+function leadsVis(){let L=S.leads;if((gestor()||visual())&&S.lCor)L=L.filter(c=>c.corretor_id===S.lCor);
   const per=periodoCad();if(per)L=L.filter(c=>{const d=dataCad(c);return d&&d>=per[0]&&d<=per[1]});
   const q=S.lBusca.trim().toLowerCase();if(q)L=L.filter(c=>[c.nome,c.tel,c.busca,c.origem,...(c.notas||[]).map(n=>n.t)].join(' ').toLowerCase().includes(q));return L}
 const ordL=(a,b)=>{const x=a.data||'9999',y=b.data||'9999';return x<y?-1:x>y?1:0};
 function rLeads(){
-  const sc=$('lCorretor');sc.classList.toggle('hide',!gestor());
-  if(gestor()){const v=S.lCor;sc.innerHTML=`<option value="">Toda a equipe</option>`+opts(equipe().map(p=>({v:p.id,t:p.nome})),v)}
+  const sc=$('lCorretor');sc.classList.toggle('hide',!(gestor()||visual()));
+  if(gestor()||visual()){const v=S.lCor;sc.innerHTML=`<option value="">Toda a equipe</option>`+opts(equipe().map(p=>({v:p.id,t:p.nome})),v)}
   const L=leadsVis(),A=L.filter(c=>!FINAIS.includes(c.etapa));
   $('sAtivos').textContent=A.length;$('sAtras').textContent=A.filter(c=>stLead(c)==='late').length;$('sHoje').textContent=A.filter(c=>stLead(c)==='today').length;
   $('sVis').textContent=L.filter(c=>c.etapa==='visita'&&c.data&&diff(c.data)>=0&&diff(c.data)<=7).length;
@@ -721,7 +727,7 @@ function rLeads(){
     return`<section class="col" style="--c:${e.c}" data-etapa="${e.id}"><div class="colhead"><span>${e.ico}</span><h3>${esc(e.nome)}</h3><span class="cnt">${cs.length}</span></div><div class="coldesc">${esc(e.d)}</div><div class="cards">${cs.map(cardLead).join('')||'<div class="colempty">Arraste um lead pra cá</div>'}</div></section>`}).join('');
 }
 function cardLead(c){const st=stLead(c);const ult=(c.notas||[]).slice(-1)[0];const obs=c.busca||ult?.t||'';const im=S.imoveis.find(i=>i.id===c.imovel_id);
-  return`<div class="card ${st==='late'?'late':st==='today'?'today':''}" draggable="true" data-lead="${c.id}"><div class="nm">${esc(c.nome)}</div>
+  return`<div class="card ${st==='late'?'late':st==='today'?'today':''}" draggable="${visual()?'false':'true'}" data-lead="${c.id}"><div class="nm">${esc(c.nome)}</div>${(gestor()||visual())&&!S.lCor&&c.corretor_id!==S.me.id?`<div class="dono">👤 ${esc(nomeDe(c.corretor_id))}</div>`:''}
   <div class="ph">${esc([c.tel,c.origem].filter(Boolean).join(' · '))}</div>${obs?`<div class="obs">${esc(obs)}</div>`:''}
   <div class="meta">${S.lPer&&c.criado?`<span class="pill" title="Data de cadastro">📅 ${fmtD(dataCad(c))}</span>`:''}${slaPill(c)}${c.data&&!FINAIS.includes(c.etapa)?`<span class="pill ${st==='fut'?'':st}">📅 ${esc(rotLead(c))}</span>`:''}${im?`<span class="pill br">🏠 ${esc(im.codigo||im.titulo).slice(0,22)}</span>`:''}${(c.notas||[]).length?`<span class="pill">📝 ${c.notas.length}</span>`:''}${gestor()?`<span class="pill blue">👤 ${esc(nomeDe(c.corretor_id).split(' ')[0])}</span>`:''}</div>${FINAIS.includes(c.etapa)?'':`<div class="qa"><button data-qa="sem" data-id="${c.id}" data-tip="Liguei e não atendeu · reagenda +2 dias">📵 +2d</button><button data-qa="visita" data-id="${c.id}" data-tip="Marcar visita">🏠 Visita</button><button data-qa="colar" data-id="${c.id}" data-tip="Colar conversa do WhatsApp nas observações">📋 Colar</button>${waLink(c.tel)?`<a data-qa="wa" href="${waLink(c.tel)}" target="_blank" rel="noopener" data-tip="Abrir conversa com o cliente">💬</a>`:''}<button data-qa="ganhou" data-id="${c.id}" data-tip="Fechou negócio · registrar venda">🏆</button><button data-qa="perdido" data-id="${c.id}" data-tip="Marcar como perdido">✖</button></div>`}</div>`}
 $('lTabs').onclick=e=>{const b=e.target.closest('[data-f]');if(b){S.lFiltro=b.dataset.f;rLeads()}};
@@ -730,12 +736,12 @@ $('lPeriodo').onchange=e=>{S.lPer=e.target.value;$('lPerBox').classList.toggle('
 $('lDe').onchange=e=>{S.lDe=e.target.value;rLeads()};$('lAte').onchange=e=>{S.lAte=e.target.value;rLeads()};
 $('lCorretor').onchange=e=>{S.lCor=e.target.value;rLeads()};
 document.addEventListener('click',e=>{if(e.target.closest('[data-qa]'))return;const c=e.target.closest('[data-lead]');if(c&&!e.target.closest('.modal'))abrirLead(c.dataset.lead)});
-document.addEventListener('click',e=>{const b=e.target.closest('[data-qa]');if(!b||b.dataset.qa==='wa')return;e.preventDefault();acaoRapida(b.dataset.qa,b.dataset.id)});
+document.addEventListener('click',e=>{const b=e.target.closest('[data-qa]');if(!b||b.dataset.qa==='wa'||visual())return;e.preventDefault();acaoRapida(b.dataset.qa,b.dataset.id)});
 let dragId=null;const bd=$('board');
 bd.addEventListener('dragstart',e=>{const c=e.target.closest('.card');if(c){dragId=c.dataset.lead;e.dataTransfer.effectAllowed='move'}});
 bd.addEventListener('dragend',()=>{document.querySelectorAll('.drop').forEach(x=>x.classList.remove('drop'))});
 bd.addEventListener('dragover',e=>{const col=e.target.closest('.col');if(!col||!dragId)return;e.preventDefault();document.querySelectorAll('.drop').forEach(x=>x!==col&&x.classList.remove('drop'));col.classList.add('drop')});
-bd.addEventListener('drop',async e=>{const col=e.target.closest('.col');if(!col||!dragId)return;e.preventDefault();const id=dragId;dragId=null;
+bd.addEventListener('drop',async e=>{const col=e.target.closest('.col');if(!col||!dragId||visual())return;e.preventDefault();const id=dragId;dragId=null;
   const c=S.leads.find(x=>x.id===id),et=col.dataset.etapa;if(!c||c.etapa===et)return;
   if(et==='fechado'&&!vendaDoLead(id))return abrirVenda({lead:c});
   c.etapa=et;rLeads();const{error}=await sb.from('leads').update({etapa:et,atualizado:new Date().toISOString()}).eq('id',id);
@@ -759,7 +765,7 @@ $('mlEtapa').innerHTML=ETAPAS.map(e=>`<option value="${e.id}">${e.ico} ${esc(e.n
 $('mlEtapa').onchange=()=>{$('mlDataL').textContent=ETAPAS.find(x=>x.id===$('mlEtapa').value).data||'Próximo contato'};
 $('mlQuick').onclick=e=>{const b=e.target.closest('button');if(b)$('mlData').value=b.dataset.d==='x'?'':addDias(+b.dataset.d)};
 $('lNovo').onclick=()=>abrirLead(null);
-function abrirLead(id){const c=id?S.leads.find(x=>x.id===id):null;if(id&&!c)return;$('mlDup').classList.add('hide');mlId=c?.id||null;mlNotas=[...(c?.notas||[])];
+function abrirLead(id){const c=id?S.leads.find(x=>x.id===id):null;if(id&&!c)return;if(visual()&&!c)return;$('mlDup').classList.add('hide');mlId=c?.id||null;mlNotas=[...(c?.notas||[])];
   $('mlTitle').textContent=c?c.nome:'Novo lead';$('mlNome').value=c?.nome||'';$('mlTel').value=c?.tel||'';
   $('mlEtapa').value=c?.etapa||'novo';$('mlEtapa').onchange();
   ['mlEtapaBox','mlDataBox','mlHoraBox'].forEach(id=>$(id).classList.toggle('hide',!c)); // cadastro novo: só os dados; entra em Novo lead
@@ -770,7 +776,8 @@ function abrirLead(id){const c=id?S.leads.find(x=>x.id===id):null;if(id&&!c)retu
   const cs=S.camp.filter(x=>x.ativa);$('mlRolBox').classList.toggle('hide',!!c||!gestor()||!cs.length);
   $('mlRoleta').innerHTML='<option value="">Não — escolher o corretor na mão</option>'+opts(cs.map(x=>({v:x.id,t:x.nome})),'');
   $('mlRoleta').onchange=()=>$('mlCorBox').classList.toggle('hide',!!$('mlRoleta').value||!gestor());
-  notasR();abrirOv('ovLead',!!c);setTimeout(()=>(c?$('mlNText'):$('mlNome')).focus(),60)}
+  travar($('ovLead'),visual());$('mlSave').classList.toggle('hide',visual());
+  notasR();abrirOv('ovLead',!!c&&!visual());setTimeout(()=>(c?$('mlNText'):$('mlNome')).focus(),60)}
 function notasR(){$('mlNotas').innerHTML=mlNotas.length?mlNotas.map((n,i)=>`<div class="nitem">${esc(n.t)}<small>${new Date(n.em).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',hour:'2-digit',minute:'2-digit'})}${n.por?' · '+esc(n.por):''}</small><button class="del" data-i="${i}">✕</button></div>`).join(''):'<div style="color:#777;font-size:13px;margin-bottom:8px">Nenhuma observação ainda.</div>'}
 $('mlNotas').onclick=e=>{const b=e.target.closest('.del');if(b){mlNotas.splice(+b.dataset.i,1);notasR()}};
 function addNota(){const t=$('mlNText').value.trim();if(!t)return;mlNotas.push({t,em:Date.now(),por:S.me.nome.split(' ')[0]});$('mlNText').value='';notasR()}
@@ -1841,7 +1848,7 @@ function rEquipe(){if(!isDir())return;const P=[...S.perfis].sort((a,b)=>(a.ativo
    const podeNome=eu||isMaster()||p.papel!=='diretor';
    return`<tr><td class="tc-full" data-l="Nome">${podeNome?`<input class="sel" data-nome="${p.id}" value="${esc(p.nome)}" style="padding:6px 8px;width:190px;font-weight:700">`:`<b>${esc(p.nome)}</b>`}${eu?' <span class="pill br">você</span>':''}</td><td class="hidem">${esc(p.email||'')}</td><td data-l="WhatsApp"><input class="sel" data-wa="${p.id}" value="${esc(p.whatsapp||'')}" placeholder="(62) 9…" style="padding:6px 8px;width:150px"></td>
    <td data-l="CRECI definitivo">${p.papel==='diretor'?'<span style="color:var(--muted)">—</span>':`<label class="chk" style="margin:0"><input type="checkbox" data-creci="${p.id}" ${p.creci_definitivo?'checked':''}> ${pctCorretor(p)}%</label>`}</td>
-   <td data-l="Papel">${eu||(p.papel==='diretor'&&!isMaster())?(p.master?'Diretor geral':'Diretor'):`<select class="sel" data-papel="${p.id}" style="padding:6px 8px">${opts([{v:'corretor',t:'Corretor'},{v:'gerente',t:'Gerente'},{v:'secretaria',t:'Secretária'},{v:'diretor',t:'Diretor'}],p.papel)}</select>`}</td>
+   <td data-l="Papel">${eu||(p.papel==='diretor'&&!isMaster())?(p.master?'Diretor geral':'Diretor'):`<select class="sel" data-papel="${p.id}" style="padding:6px 8px">${opts([{v:'corretor',t:'Corretor'},{v:'gerente',t:'Gerente'},{v:'secretaria',t:'Secretária'},{v:'diretor',t:'Diretor'},{v:'visualizador',t:'Diretor (só vê leads)'}],p.papel)}</select>`}</td>
    <td data-l="Acesso">${eu||(p.papel==='diretor'&&p.ativo&&!isMaster())?'<span class="pill green">Liberado</span>':p.ativo?`<button class="btn ghost sm" data-ativo="${p.id}" data-val="0">Bloquear</button>`:`<button class="btn sm" data-ativo="${p.id}" data-val="1">✓ Liberar acesso</button>`}</td>
    <td class="num hidem">${nl}</td></tr>`}).join('')}</tbody></table>`}
 $('eList').onclick=async e=>{const b=e.target.closest('[data-ativo]');if(!b)return;const{error}=await sb.from('profiles').update({ativo:b.dataset.val==='1'}).eq('id',b.dataset.ativo);

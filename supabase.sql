@@ -983,3 +983,18 @@ end $$;
 drop trigger if exists trg_imoveis_proprietario on public.imoveis;
 create trigger trg_imoveis_proprietario after insert or update of proprietario, tel_proprietario on public.imoveis
   for each row execute function public.imoveis_mover_proprietario();
+-- PAPEL "VISUALIZADOR": aparece como Diretor, mas só enxerga os leads e as etapas (não altera nada)
+alter table public.profiles drop constraint if exists profiles_papel_check;
+alter table public.profiles add constraint profiles_papel_check
+  check (papel in ('diretor','gerente','secretaria','corretor','visualizador'));
+
+create or replace function public.is_visualizador() returns boolean
+language sql stable security definer set search_path = public as $$
+  select exists (select 1 from public.profiles where id = auth.uid() and ativo and papel = 'visualizador')
+$$;
+grant execute on function public.is_visualizador() to authenticated;
+
+-- lê os leads da equipe (menos os do diretor geral, igual ao diretor Leonardo); não insere, não altera, não exclui
+drop policy if exists l_sel on public.leads;
+create policy l_sel on public.leads for select to authenticated
+  using (public.pode_ver_lead(corretor_id) or (public.is_visualizador() and not public.is_master(corretor_id)));
