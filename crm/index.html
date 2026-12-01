@@ -372,6 +372,8 @@ td.num,th.num{text-align:right;white-space:nowrap}
       <select class="sel" id="iFin"><option value="">Venda e aluguel</option><option>Venda</option><option>Aluguel</option></select>
       <input class="sel" id="iVmin" inputmode="numeric" placeholder="Valor mín. R$" style="width:130px">
       <input class="sel" id="iVmax" inputmode="numeric" placeholder="Valor máx. R$" style="width:130px">
+      <input class="sel" id="iTmin" inputmode="numeric" placeholder="Terreno mín. m²" style="width:135px" title="Área do terreno mínima">
+      <input class="sel" id="iTmax" inputmode="numeric" placeholder="Terreno máx. m²" style="width:135px" title="Área do terreno máxima">
       <select class="sel" id="iReg"><option value="">Todas as regiões</option></select>
       <select class="sel" id="iCond"><option value="">Todos os condomínios</option></select>
       <select class="sel" id="iCapt"><option value="">Todos os captadores</option></select>
@@ -514,6 +516,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
 const ETAPAS=[
  {id:'novo',nome:'Novos leads',ico:'🆕',c:'#3b82f6',d:'Entrou agora, ainda não atendi'},
  {id:'ligar',nome:'Ligar / Contatar',ico:'📞',c:'#f59e0b',d:'Pediu contato em tal dia',data:'Ligar em'},
+ {id:'agendar',nome:'Agendamento de visita',ico:'📅',c:'#84cc16',d:'Quer visitar — combinar dia e hora',data:'Confirmar em'},
  {id:'visita',nome:'Visita marcada',ico:'🏠',c:'#22c55e',d:'Visita agendada',data:'Data da visita'},
  {id:'retornar',nome:'Aguardando retorno',ico:'⏳',c:'#a855f7',d:'Mandei proposta/info, falta resposta',data:'Cobrar retorno em'},
  {id:'buscar',nome:'Buscar imóvel',ico:'🔎',c:'#B15F28',d:'Preciso encontrar imóvel pra ele',data:'Dar retorno até'},
@@ -1144,11 +1147,11 @@ async function gerarPdf(i){
 
 /* ================= IMÓVEIS ================= */
 $('iTipo').innerHTML+=opts(TIPOS);$('iStatus').innerHTML+=opts(STATUS);$('miTipo').innerHTML=opts(TIPOS);$('miStatus').innerHTML=opts(STATUS);
-['iBusca','iTipo','iStatus','iFin','iReg','iCond','iCapt','iVmin','iVmax'].forEach(id=>$(id).addEventListener('input',rImoveis));
+['iBusca','iTipo','iStatus','iFin','iReg','iCond','iCapt','iVmin','iVmax','iTmin','iTmax'].forEach(id=>$(id).addEventListener('input',rImoveis));
 $('miCapt').addEventListener('change',()=>$('miCaptOutroBox').classList.toggle('hide',$('miCapt').value!=='__outro'));
 function vmoney(el){const d=soDig(el.value);el.value=d?(+d).toLocaleString('pt-BR'):''}
 ['iVmin','iVmax'].forEach(id=>$(id).addEventListener('input',e=>vmoney(e.target)));
-$('iLimpar').onclick=()=>{['iBusca','iTipo','iStatus','iFin','iReg','iCond','iCapt','iVmin','iVmax','iPerto'].forEach(id=>$(id).value='');$('iRaio').value='2';perto=null;rImoveis()};
+$('iLimpar').onclick=()=>{['iBusca','iTipo','iStatus','iFin','iReg','iCond','iCapt','iVmin','iVmax','iTmin','iTmax','iPerto'].forEach(id=>$(id).value='');$('iRaio').value='2';perto=null;rImoveis()};
 $('iReg').innerHTML+=opts(REGIOES);$('miReg').innerHTML='<option value="">—</option>'+opts(REGIOES);
 function rImoveis(){const q=$('iBusca').value.trim().toLowerCase(),t=$('iTipo').value,s=$('iStatus').value,f=$('iFin').value,rg=$('iReg').value,cd=$('iCond').value;
   const conds=[...new Set(S.imoveis.map(i=>i.condominio).filter(Boolean))].sort();
@@ -1156,8 +1159,9 @@ function rImoveis(){const q=$('iBusca').value.trim().toLowerCase(),t=$('iTipo').
   {const v=$('iCapt').value;$('iCapt').innerHTML='<option value="">Todos os captadores</option>'+opts(ativos().filter(p=>S.imoveis.some(i=>i.captador_id===p.id)).map(p=>({v:p.id,t:p.nome})),v)}
   $('dlCond').innerHTML=conds.map(c=>`<option value="${esc(c)}">`).join('');
   $('dlBairro').innerHTML=[...new Set(S.imoveis.map(i=>i.bairro).filter(Boolean))].sort().map(c=>`<option value="${esc(c)}">`).join('');
-  const vmin=+soDig($('iVmin').value)||0,vmax=+soDig($('iVmax').value)||0;
-  let I=S.imoveis.filter(i=>(!vmin||(+i.valor||0)>=vmin)&&(!vmax||(i.valor!=null&&+i.valor<=vmax))&&(!t||i.tipo===t)&&(!s||i.status===s)&&(!f||i.finalidade===f)&&(!rg||i.regiao===rg)&&(!cd||i.condominio===cd)&&(!$('iCapt').value||i.captador_id===$('iCapt').value)&&(!q||[i.titulo,i.codigo,i.bairro,i.condominio,i.regiao,i.cep,i.endereco,i.obs,i.proprietario].join(' ').toLowerCase().includes(q)));
+  const vmin=+soDig($('iVmin').value)||0,vmax=+soDig($('iVmax').value)||0,tmin=num($('iTmin').value)||0,tmax=num($('iTmax').value)||0;
+  const terr=i=>+i.area_terreno||(/lote|terreno|chácara|fazenda/i.test(i.tipo||'')?+i.area||0:0);
+  let I=S.imoveis.filter(i=>(!tmin||terr(i)>=tmin)&&(!tmax||(terr(i)>0&&terr(i)<=tmax))&&(!vmin||(+i.valor||0)>=vmin)&&(!vmax||(i.valor!=null&&+i.valor<=vmax))&&(!t||i.tipo===t)&&(!s||i.status===s)&&(!f||i.finalidade===f)&&(!rg||i.regiao===rg)&&(!cd||i.condominio===cd)&&(!$('iCapt').value||i.captador_id===$('iCapt').value)&&(!q||[i.titulo,i.codigo,i.bairro,i.condominio,i.regiao,i.cep,i.endereco,i.obs,i.proprietario].join(' ').toLowerCase().includes(q)));
   if(perto){const R=+$('iRaio').value;I=I.filter(i=>i.lat!=null&&distKm(perto.lat,perto.lng,i.lat,i.lng)<=R).map(i=>({...i,_d:distKm(perto.lat,perto.lng,i.lat,i.lng)})).sort((a,b)=>a._d-b._d)}
   $('iLista').classList.toggle('hide',modoMapa);$('iMapa').classList.toggle('hide',!modoMapa);if(modoMapa){rMapaGeral(I);requestAnimationFrame(ajustarAlturas)}
   $('iTotal').textContent=S.imoveis.length;$('iDisp').textContent=S.imoveis.filter(i=>i.status==='Disponível').length;
