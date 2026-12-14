@@ -998,3 +998,7 @@ grant execute on function public.is_visualizador() to authenticated;
 drop policy if exists l_sel on public.leads;
 create policy l_sel on public.leads for select to authenticated
   using (public.pode_ver_lead(corretor_id) or (public.is_visualizador() and not public.is_master(corretor_id)));
+
+-- ===== Secretária pode excluir imóveis (dez/2026) =====
+drop policy if exists i_del on public.imoveis;
+create policy i_del on public.imoveis for delete to authenticated using (public.is_diretor() or public.is_secretaria());

@@ -193,6 +193,7 @@ body.so-leitura [data-qa]:not([data-qa=wa]),body.so-leitura #ovLead .nadd,body.s
 .wm{position:relative;display:block}.wm::after{content:'';position:absolute;left:35%;right:35%;top:27.5%;bottom:27.5%;background:url(marca.png) center/contain no-repeat;opacity:.35;pointer-events:none}
 .wm.baked::after{display:none}
 .gitem{position:relative;flex:0 0 auto}.gitem .gx{position:absolute;top:4px;right:4px;background:rgba(0,0,0,.7);border:0;color:#fff;border-radius:6px;font-size:12px;padding:2px 6px}
+.gitem .gd{position:absolute;top:4px;left:4px;background:rgba(0,0,0,.7);border:0;color:#fff;border-radius:6px;font-size:12px;padding:2px 6px;cursor:pointer}.gdall{display:inline-flex;align-items:center;justify-content:center;width:110px;height:110px;border:2px dashed var(--line);border-radius:8px;background:none;color:var(--muted);font:inherit;font-size:13px;text-align:center;cursor:pointer;flex:0 0 auto}
 .gitem .gc{position:absolute;bottom:4px;left:4px;background:rgba(0,0,0,.7);border:0;color:#fff;border-radius:6px;font-size:11px;padding:2px 6px}
 .gitem.capa img{outline:3px solid var(--brand)}
 .upl{display:inline-flex;align-items:center;justify-content:center;width:110px;height:110px;border:2px dashed var(--line);border-radius:8px;color:var(--muted);font-size:13px;text-align:center;cursor:pointer;flex:0 0 auto}
@@ -608,7 +609,7 @@ async function iniciar(){
   $('navFin').textContent=isDir()?'💰 Financeiro':isGer()?'💰 Comissões da equipe':'💰 Minhas comissões';$('navFin').classList.toggle('hide',isSec());$('navRol').classList.toggle('hide',!gestor());$('navCap').classList.toggle('hide',!podeCaptar());
   $('fNovo').classList.toggle('hide',!isDir());
   $('mlCorBox').classList.toggle('hide',!gestor());
-  $('miDel').classList.toggle('hide',!isDir());$('iMelhorar').classList.toggle('hide',!isDir());
+  $('miDel').classList.toggle('hide',!(isDir()||isSec()));$('iMelhorar').classList.toggle('hide',!isDir());
   $('iNovo').classList.toggle('hide',!podeEditar());$('miSave').classList.toggle('hide',!podeEditar());
   if(me.papel==='visualizador'){document.querySelectorAll('#nav [data-v]').forEach(b=>b.classList.toggle('hide',b.dataset.v!=='leads'));$('lNovo').classList.add('hide')}
   await carregarTudo(); tempoReal(); setInterval(carregarTudo,120000);if(visual())irPara('leads');
@@ -961,9 +962,11 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-imo-pop]')
 const fotoNossa=u=>/\/storage\/v1\/object\/public\/fotos\//.test(u||'');
 let miFotos=[];
 function rGal(){$('miGal').innerHTML=miFotos.map((u,k)=>`<div class="gitem ${k===0?'capa':''}"><a class="wm ${fotoNossa(u)?'baked':''}" href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(u)}" alt=""></a>
-   <button class="gx" data-gx="${k}" type="button" title="Remover">✕</button>${k?`<button class="gc" data-gc="${k}" type="button">★ capa</button>`:'<span class="gc" style="background:var(--brand)">Capa</span>'}</div>`).join('')+
-  `<label class="upl" for="miUp">📷<br>Adicionar<br>fotos</label>`}
-$('miGal').addEventListener('click',e=>{const x=e.target.closest('[data-gx]'),c=e.target.closest('[data-gc]');
+   <button class="gd" data-gd="${k}" type="button" title="Baixar foto">⬇️</button><button class="gx" data-gx="${k}" type="button" title="Remover">✕</button>${k?`<button class="gc" data-gc="${k}" type="button">★ capa</button>`:'<span class="gc" style="background:var(--brand)">Capa</span>'}</div>`).join('')+
+  `<label class="upl" for="miUp">📷<br>Adicionar<br>fotos</label>`+(miFotos.length>1?`<button class="gdall" type="button" data-gdall>⬇️<br>Baixar<br>todas</button>`:'')}
+$('miGal').addEventListener('click',e=>{const d=e.target.closest('[data-gd]');if(d){e.preventDefault();return baixarFotos([+d.dataset.gd])}
+  if(e.target.closest('[data-gdall]')){e.preventDefault();return baixarFotos(miFotos.map((_,k)=>k))}
+  const x=e.target.closest('[data-gx]'),c=e.target.closest('[data-gc]');
   if(x){miFotos.splice(+x.dataset.gx,1);rGal()}if(c){const k=+c.dataset.gc;miFotos.unshift(...miFotos.splice(k,1));rGal()}});
 const _imgCache={};
 function carregaImg(src){return new Promise((ok,no)=>{const im=new Image();im.crossOrigin='anonymous';im.onload=()=>ok(im);im.onerror=no;im.src=src})}
@@ -1008,6 +1011,16 @@ async function fotoComMarca(src,max=1600,marca=true,melhorar=false){
   if(melhorar&&!fotoNossa(src)){try{melhorarFoto(ctx,cv.width,cv.height)}catch(e){}}
   if(marca&&!fotoNossa(src))await desenhaMarca(ctx,cv.width,cv.height);
   try{cv.toDataURL('image/jpeg',.1)}catch(e){return null}return cv}
+/* baixar fotos individuais (com marca d'água) — liberado para todos */
+const nomeArq=t=>(t||'imovel').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,50)||'imovel';
+async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);let ok=0,falha=0;
+  for(const k of ks){toast(ks.length>1?`Baixando foto ${ok+falha+1} de ${ks.length}…`:'Preparando foto…');
+    const cv=await fotoComMarca(miFotos[k],2400,true);
+    if(!cv){falha++;if(ks.length===1){window.open(miFotos[k],'_blank','noopener')}continue}
+    const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));const url=URL.createObjectURL(b),a=document.createElement('a');
+    a.href=url;a.download=`${base}-${String(k+1).padStart(2,'0')}.jpg`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);ok++;
+    if(ks.length>1)await new Promise(r=>setTimeout(r,400))}
+  toast(falha?(ok?`${ok} foto(s) baixada(s) · ${falha} bloqueada(s) pelo site de origem`:'A foto foi aberta em outra aba — segure/clique com o botão direito para salvar'):(ok>1?`${ok} fotos baixadas`:'Foto baixada'))}
 $('miUp').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const msg=t=>$('miUpMsg').textContent=t;let ok=0;
   for(let k=0;k<fs.length;k++){msg(`Enviando foto ${k+1} de ${fs.length}…`);
     try{const cv=await fotoComMarca(URL.createObjectURL(fs[k]),1600,true,$('miMelhorar').checked);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
@@ -1190,7 +1203,7 @@ function abrirImo(id){const i=id?S.imoveis.find(x=>x.id===id):null;miId=i?.id||n
   $('miLeads').innerHTML=L.length?`<label>Leads interessados</label><div class="meta">${L.map(l=>`<span class="pill br" style="cursor:pointer" data-lead="${l.id}" data-closefirst>${esc(l.nome)}</span>`).join('')}</div>`:'';
   document.querySelectorAll('#ovImo .soGestao').forEach(e=>e.classList.toggle('hide',!gestor()));
   travar($('ovImo'),!podeEditar());if(!podeEditar())$('miTitle').textContent=(i?.titulo||'Imóvel')+' · somente leitura';
-  abrirOv('ovImo',!!i&&isDir());setTimeout(()=>mapaModal(miLat,miLng),60)}
+  abrirOv('ovImo',!!i&&(isDir()||isSec()));setTimeout(()=>mapaModal(miLat,miLng),60)}
 $('miLeads').onclick=e=>{const p=e.target.closest('[data-lead]');if(p){fecharOv();abrirLead(p.dataset.lead)}};
 $('miSave').onclick=async()=>{const titulo=$('miTitulo').value.trim();if(!titulo){$('miTitulo').focus();return toast('Coloque o título do imóvel')}
   const row={titulo,codigo:$('miCodigo').value.trim()||null,tipo:$('miTipo').value,finalidade:$('miFin').value,bairro:$('miBairro').value.trim()||null,endereco:$('miEnd').value.trim()||null,
