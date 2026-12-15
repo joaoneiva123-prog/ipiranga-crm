@@ -1013,14 +1013,18 @@ async function fotoComMarca(src,max=1600,marca=true,melhorar=false){
   try{cv.toDataURL('image/jpeg',.1)}catch(e){return null}return cv}
 /* baixar fotos individuais (com marca d'água) — liberado para todos */
 const nomeArq=t=>(t||'imovel').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,50)||'imovel';
-async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);let ok=0,falha=0;
-  for(const k of ks){toast(ks.length>1?`Baixando foto ${ok+falha+1} de ${ks.length}…`:'Preparando foto…');
+async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);const arqs=[];let falha=0;
+  for(const k of ks){toast(ks.length>1?`Preparando foto ${arqs.length+falha+1} de ${ks.length}…`:'Preparando foto…');
     const cv=await fotoComMarca(miFotos[k],2400,true);
-    if(!cv){falha++;if(ks.length===1){window.open(miFotos[k],'_blank','noopener')}continue}
-    const b=await new Promise(r=>cv.toBlob(r,'image/jpeg',.92));const url=URL.createObjectURL(b),a=document.createElement('a');
-    a.href=url;a.download=`${base}-${String(k+1).padStart(2,'0')}.jpg`;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),4000);ok++;
-    if(ks.length>1)await new Promise(r=>setTimeout(r,400))}
-  toast(falha?(ok?`${ok} foto(s) baixada(s) · ${falha} bloqueada(s) pelo site de origem`:'A foto foi aberta em outra aba — segure/clique com o botão direito para salvar'):(ok>1?`${ok} fotos baixadas`:'Foto baixada'))}
+    if(!cv){falha++;continue}
+    const b=await new Promise(r=>cv.toBlob(r,'image/png'));if(!b){falha++;continue}
+    arqs.push(new File([b],`${base}-${String(k+1).padStart(2,'0')}.png`,{type:'image/png'}))}
+  if(!arqs.length){if(ks.length===1)window.open(miFotos[ks[0]],'_blank','noopener');return toast('O site de origem bloqueou essa foto — ela foi aberta em outra aba para salvar manualmente')}
+  // celular: abre o "Compartilhar" (dá para Salvar na Galeria / Fotos); computador: baixa os arquivos
+  const celular=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
+  if(celular&&navigator.canShare&&navigator.canShare({files:arqs})){try{await navigator.share({files:arqs});return toast(`${arqs.length} foto(s) prontas`+(falha?` · ${falha} bloqueada(s)`:''))}catch(e){if(e.name==='AbortError')return}}
+  for(const f of arqs){const url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),8000);if(arqs.length>1)await new Promise(r=>setTimeout(r,500))}
+  toast((arqs.length>1?`${arqs.length} fotos baixadas (PNG)`:'Foto baixada (PNG)')+(falha?` · ${falha} bloqueada(s) pelo site de origem`:''))}
 $('miUp').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const msg=t=>$('miUpMsg').textContent=t;let ok=0;
   for(let k=0;k<fs.length;k++){msg(`Enviando foto ${k+1} de ${fs.length}…`);
     try{const cv=await fotoComMarca(URL.createObjectURL(fs[k]),1600,true,$('miMelhorar').checked);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
