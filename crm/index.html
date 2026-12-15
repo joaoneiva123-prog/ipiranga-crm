@@ -473,7 +473,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
   </div>
   <div class="mfoot">
     <button class="btn danger" data-del id="miDel">Excluir</button>
-    <button class="btn ghost" id="miPdf" type="button">📄 Exportar PDF</button>
+    <button class="btn ghost" id="miZip" type="button">🖼️ Baixar todas as fotos</button><button class="btn ghost" id="miPdf" type="button">📄 Exportar PDF</button>
     <span class="confirm" data-conf>Excluir mesmo? <button class="btn danger sm" data-yes>Sim</button><button class="btn ghost sm" data-no>Não</button></span>
     <span class="sp"></span><button class="btn ghost" data-close>Cancelar</button><button class="btn" id="miSave">Salvar</button>
   </div>
@@ -961,7 +961,7 @@ document.addEventListener('click',e=>{const a=e.target.closest('[data-imo-pop]')
 /* ================= FOTOS: MARCA D'ÁGUA, UPLOAD E PDF ================= */
 const fotoNossa=u=>/\/storage\/v1\/object\/public\/fotos\//.test(u||'');
 let miFotos=[];
-function rGal(){$('miGal').innerHTML=miFotos.map((u,k)=>`<div class="gitem ${k===0?'capa':''}"><a class="wm ${fotoNossa(u)?'baked':''}" href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(u)}" alt=""></a>
+function rGal(){$('miZip').classList.toggle('hide',!miFotos.length);$('miGal').innerHTML=miFotos.map((u,k)=>`<div class="gitem ${k===0?'capa':''}"><a class="wm ${fotoNossa(u)?'baked':''}" href="${esc(u)}" target="_blank" rel="noopener"><img loading="lazy" src="${esc(u)}" alt=""></a>
    <button class="gd" data-gd="${k}" type="button" title="Baixar foto">⬇️</button><button class="gx" data-gx="${k}" type="button" title="Remover">✕</button>${k?`<button class="gc" data-gc="${k}" type="button">★ capa</button>`:'<span class="gc" style="background:var(--brand)">Capa</span>'}</div>`).join('')+
   `<label class="upl" for="miUp">📷<br>Adicionar<br>fotos</label>`+(miFotos.length>1?`<button class="gdall" type="button" data-gdall>⬇️<br>Baixar<br>todas</button>`:'')}
 $('miGal').addEventListener('click',e=>{const d=e.target.closest('[data-gd]');if(d){e.preventDefault();return baixarFotos([+d.dataset.gd])}
@@ -1013,6 +1013,17 @@ async function fotoComMarca(src,max=1600,marca=true,melhorar=false){
   try{cv.toDataURL('image/jpeg',.1)}catch(e){return null}return cv}
 /* baixar fotos individuais (com marca d'água) — liberado para todos */
 const nomeArq=t=>(t||'imovel').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,50)||'imovel';
+/* ZIP simples (sem compressão) para baixar todas as fotos num arquivo só */
+const _crcT=(()=>{const t=new Uint32Array(256);for(let n=0;n<256;n++){let c=n;for(let k=0;k<8;k++)c=c&1?0xEDB88320^(c>>>1):c>>>1;t[n]=c>>>0}return t})();
+const crc32=u=>{let c=0xFFFFFFFF;for(let i=0;i<u.length;i++)c=_crcT[(c^u[i])&255]^(c>>>8);return(c^0xFFFFFFFF)>>>0};
+async function montarZip(files){const enc=new TextEncoder(),partes=[],central=[];let off=0;
+  for(const f of files){const d=new Uint8Array(await f.arrayBuffer()),nm=enc.encode(f.name),crc=crc32(d);
+    const h=new DataView(new ArrayBuffer(30));h.setUint32(0,0x04034b50,true);h.setUint16(4,20,true);h.setUint16(6,0x0800,true);h.setUint32(14,crc,true);h.setUint32(18,d.length,true);h.setUint32(22,d.length,true);h.setUint16(26,nm.length,true);
+    partes.push(h,nm,d);
+    const c=new DataView(new ArrayBuffer(46));c.setUint32(0,0x02014b50,true);c.setUint16(4,20,true);c.setUint16(6,20,true);c.setUint16(8,0x0800,true);c.setUint32(16,crc,true);c.setUint32(20,d.length,true);c.setUint32(24,d.length,true);c.setUint16(28,nm.length,true);c.setUint32(42,off,true);
+    central.push(c,nm);off+=30+nm.length+d.length}
+  const tam=central.reduce((a,x)=>a+x.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,tam,true);e.setUint32(16,off,true);
+  return new Blob([...partes,...central,e],{type:'application/zip'})}
 async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);const arqs=[];let falha=0;
   for(const k of ks){toast(ks.length>1?`Preparando foto ${arqs.length+falha+1} de ${ks.length}…`:'Preparando foto…');
     const cv=await fotoComMarca(miFotos[k],2400,true);
@@ -1023,8 +1034,9 @@ async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,
   // celular: abre o "Compartilhar" (dá para Salvar na Galeria / Fotos); computador: baixa os arquivos
   const celular=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
   if(celular&&navigator.canShare&&navigator.canShare({files:arqs})){try{await navigator.share({files:arqs});return toast(`${arqs.length} foto(s) prontas`+(falha?` · ${falha} bloqueada(s)`:''))}catch(e){if(e.name==='AbortError')return}}
-  for(const f of arqs){const url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),8000);if(arqs.length>1)await new Promise(r=>setTimeout(r,500))}
-  toast((arqs.length>1?`${arqs.length} fotos baixadas (PNG)`:'Foto baixada (PNG)')+(falha?` · ${falha} bloqueada(s) pelo site de origem`:''))}
+  const sai=arqs.length>1?new File([await montarZip(arqs)],`fotos-${base}.zip`,{type:'application/zip'}):arqs[0];
+  {const url=URL.createObjectURL(sai),a=document.createElement('a');a.href=url;a.download=sai.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000)}
+  toast((arqs.length>1?`${arqs.length} fotos baixadas num arquivo .zip`:'Foto baixada (PNG)')+(falha?` · ${falha} bloqueada(s) pelo site de origem`:''))}
 $('miUp').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const msg=t=>$('miUpMsg').textContent=t;let ok=0;
   for(let k=0;k<fs.length;k++){msg(`Enviando foto ${k+1} de ${fs.length}…`);
     try{const cv=await fotoComMarca(URL.createObjectURL(fs[k]),1600,true,$('miMelhorar').checked);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
@@ -1067,6 +1079,7 @@ async function varrer(soDisp){if(varrendo)return;varrendo=true;pararVarredura=fa
     rImoveis()}}
 
 /* ---------- PDF do imóvel ---------- */
+$('miZip').onclick=()=>{if(!miFotos.length)return toast('Este imóvel não tem fotos');baixarFotos(miFotos.map((_,k)=>k))};
 $('miPdf').onclick=()=>{const i=miId?S.imoveis.find(x=>x.id===miId):null;if(!i)return toast('Salve o imóvel antes de exportar');gerarPdf({...i,fotos:miFotos})};
 /* PDF no modelo da Ipiranga: paisagem 16:9, Poppins, painéis escuros/claros e destaque laranja */
 const _fontes={};
