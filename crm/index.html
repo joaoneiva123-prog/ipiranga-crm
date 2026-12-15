@@ -1228,7 +1228,10 @@ $('miSave').onclick=async()=>{const titulo=$('miTitulo').value.trim();if(!titulo
     captador_id:['','__outro'].includes($('miCapt').value)?null:$('miCapt').value,captador_nome:$('miCapt').value==='__outro'?($('miCaptNome').value.trim()||null):null,
     obs:$('miObs').value.trim()||null,descricao:$('miDesc').value.trim()||null,fotos:miFotos,
     cep:$('miCep').value.trim()||null,condominio:$('miCond').value.trim()||null,regiao:$('miReg').value||regiaoDe(miLat,miLng)||null,lat:miLat,lng:miLng,atualizado:new Date().toISOString()};
-  const{data:salvo,error}=await(miId?sb.from('imoveis').update(row).eq('id',miId).select('id'):sb.from('imoveis').insert(row).select('id'));if(error)return falha(error);
+  const codK=c=>(c||'').trim().toUpperCase(),dupC=row.codigo&&S.imoveis.find(x=>x.id!==miId&&codK(x.codigo)===codK(row.codigo));
+  if(dupC){$('miCodigo').focus();return toast(`Já existe um imóvel com o código ${row.codigo}: ${dupC.titulo}`)}
+  const{data:salvo,error}=await(miId?sb.from('imoveis').update(row).eq('id',miId).select('id'):sb.from('imoveis').insert(row).select('id'));
+  if(error)return /imoveis_codigo_uk/.test(error.message||'')?toast(`Já existe um imóvel com o código ${row.codigo}`):falha(error);
   const iid=miId||salvo?.[0]?.id;
   if(iid&&gestor()){const{error:e2}=await sb.from('imoveis_proprietario').upsert({imovel_id:iid,proprietario:$('miProp').value.trim()||null,tel_proprietario:$('miPropTel').value.trim()||null,atualizado:new Date().toISOString()},{onConflict:'imovel_id'});if(e2)return falha(e2)}
   fecharOv();toast('Imóvel salvo ✓');await carregar('imoveis');render()};
@@ -1838,6 +1841,10 @@ async function importar(file){
   try{
     // ---- IMÓVEIS: novos entram completos; existentes só recebem o que mudou na Jetimob sem apagar o que foi ajustado no CRM
     const atual={};let de=0;while(true){const{data,error}=await sb.from('imoveis').select('id,origem_id,tipo,status,valor,lat,cep,condominio,regiao,fotos,area,area_terreno').not('origem_id','is',null).range(de,de+999);if(error)throw error;data.forEach(x=>atual[x.origem_id]=x);if(data.length<1000)break;de+=1000}
+    // mesmo código já cadastrado (ex.: criado à mão no CRM) -> não duplica: liga ao existente
+    const codK=c=>(c||'').trim().toUpperCase(),porCod={};S.imoveis.forEach(x=>{if(codK(x.codigo))porCod[codK(x.codigo)]=x});
+    for(const i of d.imoveis){const e=!atual[i.origem_id]&&porCod[codK(i.codigo)];if(!e)continue;
+      if(!e.origem_id){const{error}=await sb.from('imoveis').update({origem_id:i.origem_id}).eq('id',e.id);if(!error)atual[i.origem_id]=e}else atual[i.origem_id]={...e,_soCodigo:true}}
     const novos=d.imoveis.filter(i=>!atual[i.origem_id]);
     for(let k=0;k<novos.length;k+=50){msg(`Imóveis novos ${k}/${novos.length}…`);
       const{error}=await sb.from('imoveis').upsert(novos.slice(k,k+50),{onConflict:'origem_id',ignoreDuplicates:true});if(error)throw error}
@@ -1854,6 +1861,7 @@ async function importar(file){
       if(Object.keys(p).length){msg(`Atualizando imóveis… ${++n}`);p.atualizado=new Date().toISOString();
         const{error}=await sb.from('imoveis').update(p).eq('id',a.id);if(error)throw error;r.atuImo++}}
     const mapa={};de=0;while(true){const{data,error}=await sb.from('imoveis').select('id,origem_id').not('origem_id','is',null).range(de,de+999);if(error)throw error;data.forEach(x=>mapa[x.origem_id]=x.id);if(data.length<1000)break;de+=1000}
+    Object.entries(atual).forEach(([o,x])=>{if(!mapa[o]&&x?.id)mapa[o]=x.id});
     // ---- LEADS: só os novos (os que já existem ficam como estão no CRM)
     const jaLeads=new Set(S.leads.map(l=>l.origem_id).filter(Boolean));
     const L=d.leads.filter(l=>!jaLeads.has(l.origem_id)).map(({imovel_origem,...l})=>({...l,corretor_id:S.me.id,imovel_id:imovel_origem?mapa[imovel_origem]||null:null}));

@@ -1002,3 +1002,59 @@ create policy l_sel on public.leads for select to authenticated
 -- ===== Secretária pode excluir imóveis (dez/2026) =====
 drop policy if exists i_del on public.imoveis;
 create policy i_del on public.imoveis for delete to authenticated using (public.is_diretor() or public.is_secretaria());
+-- ===== Juntar imóveis duplicados (mesmo código) e impedir novos (dez/2026) =====
+-- Fica o cadastro mais completo (com venda, localização, CEP, mais fotos, mais recente).
+-- Leads, vendas, financeiro, captações e proprietário passam para ele; campos vazios são completados com os do duplicado.
+do $$
+declare g record; k uuid; o record; n int := 0;
+begin
+  for g in
+    select upper(btrim(codigo)) cod, array_agg(i.id order by
+             (exists(select 1 from public.vendas v where v.imovel_id=i.id)) desc,
+             (i.lat is not null) desc, (i.cep is not null) desc,
+             jsonb_array_length(coalesce(i.fotos,'[]'::jsonb)) desc, i.atualizado desc, i.criado) ids
+      from public.imoveis i
+     where nullif(btrim(codigo),'') is not null
+     group by 1 having count(*) > 1
+  loop
+    k := g.ids[1];
+    for o in select * from public.imoveis where id = any(g.ids[2:]) loop
+      update public.leads      set imovel_id = k where imovel_id = o.id;
+      update public.vendas     set imovel_id = k where imovel_id = o.id;
+      update public.financeiro set imovel_id = k where imovel_id = o.id;
+      update public.captacoes  set imovel_id = k where imovel_id = o.id;
+      if exists(select 1 from public.imoveis_proprietario where imovel_id = k) then
+        update public.imoveis_proprietario p set
+          proprietario = coalesce(p.proprietario, (select proprietario from public.imoveis_proprietario where imovel_id = o.id)),
+          tel_proprietario = coalesce(p.tel_proprietario, (select tel_proprietario from public.imoveis_proprietario where imovel_id = o.id))
+         where p.imovel_id = k;
+      else
+        update public.imoveis_proprietario set imovel_id = k where imovel_id = o.id;
+      end if;
+      delete from public.imoveis where id = o.id;
+      update public.imoveis i set
+        codigo = btrim(i.codigo), titulo = coalesce(nullif(i.titulo,''), o.titulo), tipo = coalesce(i.tipo, o.tipo), finalidade = coalesce(i.finalidade, o.finalidade),
+        bairro = coalesce(i.bairro, o.bairro), endereco = coalesce(i.endereco, o.endereco), valor = coalesce(i.valor, o.valor),
+        quartos = coalesce(i.quartos, o.quartos), suites = coalesce(i.suites, o.suites), vagas = coalesce(i.vagas, o.vagas),
+        area = coalesce(i.area, o.area), area_terreno = coalesce(i.area_terreno, o.area_terreno),
+        proprietario = coalesce(i.proprietario, o.proprietario), tel_proprietario = coalesce(i.tel_proprietario, o.tel_proprietario),
+        obs = coalesce(i.obs, o.obs), descricao = coalesce(i.descricao, o.descricao),
+        cep = coalesce(i.cep, o.cep), condominio = coalesce(i.condominio, o.condominio), regiao = coalesce(i.regiao, o.regiao),
+        lat = coalesce(i.lat, o.lat), lng = case when i.lat is null then o.lng else i.lng end,
+        captador_id = coalesce(i.captador_id, o.captador_id), captador_nome = coalesce(i.captador_nome, o.captador_nome),
+        origem_id = coalesce(i.origem_id, o.origem_id),
+        fotos = case when jsonb_array_length(coalesce(i.fotos,'[]'::jsonb)) = 0 then o.fotos else i.fotos end,
+        status = case when i.status = 'Disponível' and o.status in ('Vendido','Alugado') then o.status else i.status end,
+        atualizado = now()
+       where i.id = k;
+      n := n + 1;
+    end loop;
+  end loop;
+  raise notice 'Duplicados removidos: %', n;
+end $$;
+
+-- Impede cadastrar dois imóveis com o mesmo código
+create unique index if not exists imoveis_codigo_uk on public.imoveis (upper(btrim(codigo))) where nullif(btrim(codigo),'') is not null;
+
+-- Conferência: deve voltar 0 linhas
+select min(codigo) codigo, count(*) from public.imoveis where nullif(btrim(codigo),'') is not null group by upper(btrim(codigo)) having count(*) > 1;
