@@ -350,6 +350,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
         <option value="">📅 Qualquer data</option><option value="hoje">Cadastrados hoje</option><option value="ontem">Ontem</option>
         <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option><option value="mesant">Mês passado</option><option value="per">Escolher período…</option></select>
       <span id="lPerBox" class="hide" style="display:flex;gap:6px;align-items:center"><input type="date" class="sel" id="lDe" title="De"><span style="color:var(--muted)">até</span><input type="date" class="sel" id="lAte" title="Até"></span>
+      <button class="btn ghost" id="lCsv" type="button" title="Baixar planilha dos leads filtrados, com todas as observações">⬇️ Relatório</button>
       <div class="stats">
         <div class="stat"><b id="sAtivos">0</b><small>Ativos</small></div>
         <div class="stat red"><b id="sAtras">0</b><small>Atrasados</small></div>
@@ -1821,6 +1822,20 @@ function baixarCsv(){const V=vendasFiltradas(),verCom=!isSec(),q=s=>'"'+String(s
   const csv='\ufeff'+[head.map(q).join(';'),...linhas,...resumo].join('\r\n');
   const a=document.createElement('a');a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
   a.download=`vendas-ipiranga-${S.vAno}${S.vMes?'-'+S.vMes:''}.csv`;document.body.appendChild(a);a.click();a.remove()}
+
+function baixarLeadsCsv(){let L=leadsVis();if(S.lFiltro&&S.lFiltro!=='todos')L=L.filter(c=>c.etapa===S.lFiltro);
+  if(!L.length)return toast('Nenhum lead nesse filtro');
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"',dh=v=>{if(!v)return['',''];const d=new Date(v);return[d.toLocaleDateString('pt-BR'),d.toLocaleTimeString('pt-BR',{hour:'2-digit',minute:'2-digit'})]};
+  const etN=id=>(ETAPAS.find(e=>e.id===id)||{}).nome||id||'',campN=id=>(S.camp||[]).find(x=>x.id===id)?.nome||'';
+  const head=['Data de cadastro','Hora','Cliente','Telefone','Etapa','Corretor','Origem','Campanha da roleta','Imóvel de interesse','O que busca','Próximo contato','Hora próx. contato','Última atualização','Qtd. observações','Observações (todas, com data)'];
+  const linhas=[...L].sort((a,b)=>(a.criado||'')<(b.criado||'')?-1:1).map(c=>{const[d,h]=dh(c.criado),im=S.imoveis.find(i=>i.id===c.imovel_id),N=c.notas||[];
+    const obs=N.map(n=>{const[nd,nh]=dh(n.em);return`[${nd} ${nh}${n.por?' · '+n.por:''}] ${n.t}`}).join('\n');
+    return[d,h,c.nome,c.tel,etN(c.etapa),nomeDe(c.corretor_id),c.origem,campN(c.campanha_id),im?nomeImovel(im):'',c.busca,c.data?fmtD(c.data):'',c.hora,dh(c.atualizado)[0],N.length,obs].map(q).join(';')});
+  const per=periodoCad(),suf=per?`${per[0]==='0000-01-01'?'inicio':per[0]}-a-${per[1]==='9999-12-31'?'hoje':per[1]}`:hojeISO();
+  const csv='﻿'+[head.map(q).join(';'),...linhas].join('\r\n'),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`leads-ipiranga-${suf}.csv`;document.body.appendChild(a);a.click();a.remove();
+  toast(`Relatório com ${L.length} lead${L.length>1?'s':''} baixado`)}
+$('lCsv').onclick=baixarLeadsCsv;
 
 /* ================= EQUIPE ================= */
 function rImport(){
