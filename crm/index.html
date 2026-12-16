@@ -1455,6 +1455,37 @@ function mostrarDistribuidos(lista){
     const txt=`${linkLead(ls.length===1?(ls[0].lead_id||ls[0].id):null)}\n\n🔔 *${ls.length===1?'LEAD NOVO – ACABOU DE CHEGAR':ls.length+' LEADS NOVOS – ACABARAM DE CHEGAR'}*\n_Ipiranga Gestão Imobiliária · ${horaAgora()}_\n\n`+ls.map(l=>`👤 *${l.nome}*${l.tel?'\n📱 '+telBR(l.tel):''}${l.busca?'\n🔎 '+l.busca:''}`).join('\n\n')+`\n\n${regraSla()}\n👆 Toque no link acima para abrir ${ls.length===1?'o lead':'os leads'}.`;
     return`<div class="nitem" style="display:flex;align-items:center;gap:10px;white-space:normal"><div style="flex:1"><b>${esc(p?.nome||'—')}</b><br><small style="color:var(--muted)">${ls.map(l=>esc(l.nome)).join(', ')}</small></div>
       ${p?.whatsapp?`<a class="btnwa" style="padding:9px 14px" href="${esc(waLink(p.whatsapp,txt))}" target="_blank" rel="noopener">💬 Avisar</a>`:'<small style="color:var(--amber)">sem WhatsApp</small>'}</div>`}).join(''),null)}
+/* ---- relatório de uma campanha da roleta ---- */
+let relCamp=null;
+function relDados(){const c=S.camp.find(x=>x.id===relCamp),de=$('rrDe')?.value||'',ate=$('rrAte')?.value||'';
+  const L=S.leads.filter(l=>l.campanha_id===relCamp).filter(l=>{const d=dataCad(l);return(!de||d>=de)&&(!ate||d<=ate)}).sort((a,b)=>(a.criado||'')<(b.criado||'')?-1:1);return{c,L}}
+const relPrimeiro=l=>(l.ja_passou&&l.ja_passou[0])||l.corretor_id;
+const relTempo=l=>{if(!l.atendido_em||!(l.atribuido_em||l.criado))return'';const m=Math.round(minUteis(new Date(l.atribuido_em||l.criado),new Date(l.atendido_em)));return m<60?m+' min':Math.floor(m/60)+'h'+String(m%60).padStart(2,'0')};
+const relDH=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+function relPintar(){const{L}=relDados(),etN=id=>(ETAPAS.find(e=>e.id===id)||{}).nome||id||'';
+  const rk={};L.forEach(l=>{const k=l.corretor_id;rk[k]=rk[k]||{n:0,at:0,fe:0};rk[k].n++;if(l.atendido_em||l.etapa!=='novo')rk[k].at++;if(l.etapa==='fechado')rk[k].fe++});
+  const rep=L.filter(l=>(l.repasses||0)>0).length,semAt=L.filter(l=>l.etapa==='novo'&&!l.atendido_em).length;
+  $('rrBox').innerHTML=`<div style="display:flex;gap:8px;flex-wrap:wrap;margin:10px 0">${[['Leads',L.length],['Atendidos',L.length-semAt],['Sem atendimento',semAt],['Repassados',rep]].map(([t,v])=>`<div class="stat"><b>${v}</b><small>${t}</small></div>`).join('')}</div>
+   <table class="rk"><thead><tr><th>Corretor (atual)</th><th>Leads</th><th>Atendidos</th><th>Fechados</th></tr></thead><tbody>${Object.entries(rk).sort((a,b)=>b[1].n-a[1].n).map(([k,r])=>`<tr><td>${esc(nomeDe(k))}</td><td>${r.n}</td><td>${r.at}</td><td>${r.fe}</td></tr>`).join('')||'<tr><td colspan="4">Nenhum lead no período</td></tr>'}</tbody></table>
+   <div style="margin-top:12px;display:flex;flex-direction:column;gap:6px;max-height:42vh;overflow:auto">${L.map(l=>{const ult=(l.notas||[]).slice(-1)[0],p1=relPrimeiro(l);
+     return`<div class="nitem" style="white-space:normal;cursor:pointer" data-rrl="${l.id}"><b>${esc(l.nome)}</b> <small style="color:var(--muted)">· ${esc(relDH(l.criado))} · ${esc(etN(l.etapa))}</small><br>
+      <small>Recebeu: <b>${esc(nomeDe(p1))}</b>${p1!==l.corretor_id?` → passou para <b>${esc(nomeDe(l.corretor_id))}</b>`:''} · ${l.atendido_em||l.etapa!=='novo'?`✅ atendeu: <b>${esc(nomeDe(l.corretor_id))}</b>${relTempo(l)?' em '+relTempo(l):''}`:'⏳ sem atendimento'}</small>
+      ${ult?`<br><small style="color:var(--muted)">📝 ${esc(ult.t.slice(0,160))}${(l.notas||[]).length>1?` <i>(+${l.notas.length-1} obs.)</i>`:''}</small>`:''}</div>`}).join('')}</div>`}
+function relatorioRoleta(cid){relCamp=cid;const c=S.camp.find(x=>x.id===cid);if(!c)return;
+  sheet('📊 Relatório · '+c.nome,`<div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap"><span style="color:var(--muted);font-size:13px">Cadastrados de</span><input type="date" class="sel" id="rrDe"><span style="color:var(--muted);font-size:13px">até</span><input type="date" class="sel" id="rrAte"><small style="color:var(--muted)">(em branco = tudo)</small></div><div id="rrBox"></div>`,()=>{baixarRelRoleta();return false},'⬇️ Baixar planilha');
+  $('qCancel').textContent='Fechar';$('rrDe').onchange=$('rrAte').onchange=relPintar;relPintar()}
+$('qBody').addEventListener('click',e=>{const r=e.target.closest('[data-rrl]');if(r){fecharOv();abrirLead(r.dataset.rrl)}});
+function baixarRelRoleta(){const{c,L}=relDados();if(!L.length)return toast('Nenhum lead nesse período');
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"',etN=id=>(ETAPAS.find(e=>e.id===id)||{}).nome||id||'';
+  const head=['Data e hora de entrada','Cliente','Telefone','Recebeu primeiro','Corretor atual','Repasses','Atendido?','Quem atendeu','Atendido em','Tempo até atender (horário útil)','Etapa','Imóvel de interesse','O que busca','Qtd. observações','Observações (todas, com data)'];
+  const linhas=L.map(l=>{const at=!!(l.atendido_em||l.etapa!=='novo'),im=S.imoveis.find(i=>i.id===l.imovel_id);
+    return[relDH(l.criado),l.nome,l.tel,nomeDe(relPrimeiro(l)),nomeDe(l.corretor_id),l.repasses||0,at?'Sim':'Não',at?nomeDe(l.corretor_id):'',relDH(l.atendido_em),relTempo(l),etN(l.etapa),im?nomeImovel(im):'',l.busca,(l.notas||[]).length,
+      (l.notas||[]).map(n=>`[${relDH(n.em)}${n.por?' · '+n.por:''}] ${n.t}`).join('\n')].map(q).join(';')});
+  const rk={};L.forEach(l=>{const k=nomeDe(l.corretor_id);rk[k]=rk[k]||[0,0,0];rk[k][0]++;if(l.atendido_em||l.etapa!=='novo')rk[k][1]++;if(l.etapa==='fechado')rk[k][2]++});
+  const resumo=['',q('RESUMO POR CORRETOR'),['Corretor','Leads','Atendidos','Fechados'].map(q).join(';'),...Object.entries(rk).map(([k,r])=>[k,...r].map(q).join(';')),['TOTAL',L.length].map(q).join(';')];
+  const nm=(c.nome||'roleta').normalize('NFD').replace(/[̀-ͯ]/g,'').replace(/[^\w]+/g,'-').toLowerCase();
+  const csv='﻿'+[head.map(q).join(';'),...linhas,...resumo].join('\r\n'),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`roleta-${nm}-${hojeISO()}.csv`;document.body.appendChild(a);a.click();a.remove();toast(`Relatório com ${L.length} leads baixado`)}
 function rRoleta(){
   const hoje=hojeISO(),C=S.camp;
   $('roleta').innerHTML=`<div class="dhead" style="justify-content:space-between"><div><h1>🎯 Roleta de leads</h1><p>Cada campanha tem sua fila. O lead que entra vai para o próximo corretor, em rodízio. Lead não atendido em ${SLA_REPASSE} min (seg a sex, 8h às 19h) passa sozinho para o próximo da fila.</p></div>
@@ -1469,7 +1500,7 @@ function rRoleta(){
          return`<div style="display:flex;align-items:center;gap:8px;background:${prox&&prox.id===p.id?'#14532d':'var(--panel2)'};border-radius:8px;padding:6px 10px;opacity:${pa?.5:1}">
           <span style="flex:1">${prox&&prox.id===p.id?'👉 ':''}${esc(p.nome)}${prox&&prox.id===p.id?' <small style="color:#86efac">· próximo</small>':''}</span><small style="color:var(--muted)">${n} lead${n===1?'':'s'}</small>
           <button class="btn ghost sm" data-rpausa="${c.id}|${p.id}" title="${pa?'Voltar para a fila':'Tirar da fila (folga, férias)'}">${pa?'▶':'⏸'}</button></div>`}).join('')||'<small style="color:var(--amber)">Nenhum participante</small>'}</div>
-       <div class="qa" style="margin-top:12px"><button data-rlead="${c.id}" ${c.ativa?'':'disabled'}>+ Lead</button><button data-rcolar="${c.id}" ${c.ativa?'':'disabled'}>📥 Colar vários</button><button data-redit="${c.id}">⚙️</button></div></div>`}).join('')}</div>`
+       <div class="qa" style="margin-top:12px"><button data-rlead="${c.id}" ${c.ativa?'':'disabled'}>+ Lead</button><button data-rcolar="${c.id}" ${c.ativa?'':'disabled'}>📥 Colar vários</button><button data-rrel="${c.id}">📊 Relatório</button><button data-redit="${c.id}">⚙️</button></div></div>`}).join('')}</div>`
    :'<div class="empty">Nenhuma campanha ainda. Clique em <b>+ Nova campanha</b>, dê um nome (ex.: "Meta Ads – Riade") e escolha quem atende.</div>'}`}
 $('roleta').addEventListener('click',async e=>{const t=e.target;
   if(t.id==='rNova')return editarCampanha(null);
@@ -1477,6 +1508,7 @@ $('roleta').addEventListener('click',async e=>{const t=e.target;
   const pz=t.closest('[data-rpausa]');if(pz){const[cid,pid]=pz.dataset.rpausa.split('|'),c=S.camp.find(x=>x.id===cid),ps=new Set(c.pausados||[]);ps.has(pid)?ps.delete(pid):ps.add(pid);
     const{error}=await sb.from('campanhas').update({pausados:[...ps]}).eq('id',cid);if(error)return falha(error);c.pausados=[...ps];return rRoleta()}
   const nl=t.closest('[data-rlead]');if(nl){abrirLead(null);$('mlRoleta').value=nl.dataset.rlead;$('mlRoleta').onchange();return}
+  const rr=t.closest('[data-rrel]');if(rr)return relatorioRoleta(rr.dataset.rrel);
   const cl=t.closest('[data-rcolar]');if(cl)return colarLeads(cl.dataset.rcolar)});
 function editarCampanha(id){const c=id?S.camp.find(x=>x.id===id):{ativa:true,participantes:[]};
   const elegiveis=equipe().filter(p=>p.papel!=='secretaria');
