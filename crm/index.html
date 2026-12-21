@@ -351,6 +351,7 @@ td.num,th.num{text-align:right;white-space:nowrap}
         <option value="7">Últimos 7 dias</option><option value="30">Últimos 30 dias</option><option value="mes">Este mês</option><option value="mesant">Mês passado</option><option value="per">Escolher período…</option></select>
       <span id="lPerBox" class="hide" style="display:flex;gap:6px;align-items:center"><input type="date" class="sel" id="lDe" title="De"><span style="color:var(--muted)">até</span><input type="date" class="sel" id="lAte" title="Até"></span>
       <button class="btn ghost" id="lCsv" type="button" title="Baixar planilha dos leads filtrados, com todas as observações">⬇️ Relatório</button>
+      <button class="btn ghost" id="lOrig" type="button" title="Relatório dos leads agrupado pela origem (Meta, Site, WhatsApp…)">📊 Por origem</button>
       <div class="stats">
         <div class="stat"><b id="sAtivos">0</b><small>Ativos</small></div>
         <div class="stat red"><b id="sAtras">0</b><small>Atrasados</small></div>
@@ -1868,6 +1869,39 @@ function baixarLeadsCsv(){let L=leadsVis();if(S.lFiltro&&S.lFiltro!=='todos')L=L
   a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`leads-ipiranga-${suf}.csv`;document.body.appendChild(a);a.click();a.remove();
   toast(`Relatório com ${L.length} lead${L.length>1?'s':''} baixado`)}
 $('lCsv').onclick=baixarLeadsCsv;
+/* ---- relatório por origem do lead (respeita o período e o corretor escolhidos na tela) ---- */
+const origemDe=c=>(c.origem||'').trim()||'Sem origem';
+function origemResumo(L){const g={};L.forEach(c=>{const k=origemDe(c);g[k]=g[k]||{n:0,at:0,and:0,fe:0,ne:0};const r=g[k];r.n++;
+    if(c.atendido_em||c.etapa!=='novo')r.at++;if(c.etapa==='fechado')r.fe++;else if(c.etapa==='negado')r.ne++;else r.and++});
+  return Object.entries(g).sort((a,b)=>b[1].n-a[1].n)}
+function origemPeriodoTxt(){const per=periodoCad();if(!per)return'Todo o período';const f=d=>d.split('-').reverse().join('/');
+  return per[0]==='0000-01-01'?`Cadastrados até ${f(per[1])}`:per[1]==='9999-12-31'?`Cadastrados desde ${f(per[0])}`:`Cadastrados de ${f(per[0])} a ${f(per[1])}`}
+function relatorioOrigem(){const L=leadsVis();if(!L.length)return toast('Nenhum lead nesse filtro');
+  const R=origemResumo(L),tot=L.length,pct=(a,b)=>b?Math.round(a/b*100)+'%':'—';
+  const corTxt=(gestor()||visual())&&S.lCor?` · corretor: ${nomeDe(S.lCor)}`:(gestor()||visual())?' · toda a equipe':'';
+  sheet('📊 Leads por origem',`<div style="color:var(--muted);font-size:13px;margin-bottom:10px">${esc(origemPeriodoTxt())}${esc(corTxt)} · ${tot} leads</div>
+   <table class="rk"><thead><tr><th>Origem</th><th>Leads</th><th>Atendidos</th><th>Em andamento</th><th>Fechados</th><th>Negados</th><th>% fechado</th></tr></thead><tbody>
+   ${R.map(([k,r])=>`<tr><td>${esc(k)}</td><td>${r.n}</td><td>${r.at}</td><td>${r.and}</td><td>${r.fe}</td><td>${r.ne}</td><td>${pct(r.fe,r.n)}</td></tr>`).join('')}
+   <tr><td><b>TOTAL</b></td><td><b>${tot}</b></td><td><b>${L.filter(c=>c.atendido_em||c.etapa!=='novo').length}</b></td><td><b>${L.filter(c=>!FINAIS.includes(c.etapa)).length}</b></td><td><b>${L.filter(c=>c.etapa==='fechado').length}</b></td><td><b>${L.filter(c=>c.etapa==='negado').length}</b></td><td><b>${pct(L.filter(c=>c.etapa==='fechado').length,tot)}</b></td></tr></tbody></table>`,
+   ()=>{baixarOrigemCsv();return false},'⬇️ Baixar planilha');
+  $('qCancel').textContent='Fechar'}
+function baixarOrigemCsv(){const L=leadsVis();if(!L.length)return toast('Nenhum lead nesse filtro');
+  const q=s=>'"'+String(s??'').replace(/"/g,'""')+'"',nb=n=>String(n);
+  const dh=v=>v?new Date(v).toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'}):'';
+  const etN=id=>(ETAPAS.find(e=>e.id===id)||{}).nome||id||'';
+  const R=origemResumo(L),pct=(a,b)=>b?Math.round(a/b*100)+'%':'';
+  const resumo=[q('RESUMO POR ORIGEM'),['Origem','Leads','Atendidos','Em andamento','Fechados','Negados','% fechado'].map(q).join(';'),
+    ...R.map(([k,r])=>[k,r.n,r.at,r.and,r.fe,r.ne,pct(r.fe,r.n)].map(q).join(';')),
+    [ 'TOTAL',L.length,L.filter(c=>c.atendido_em||c.etapa!=='novo').length,L.filter(c=>!FINAIS.includes(c.etapa)).length,L.filter(c=>c.etapa==='fechado').length,L.filter(c=>c.etapa==='negado').length,pct(L.filter(c=>c.etapa==='fechado').length,L.length)].map(q).join(';'),
+    '',q('PERÍODO: '+origemPeriodoTxt()),''];
+  const head=['Origem','Data de cadastro','Cliente','Telefone','Etapa','Corretor','Campanha da roleta','Imóvel de interesse','Atendido em','Qtd. observações','Observações (todas, com data)'];
+  const linhas=[...L].sort((a,b)=>origemDe(a)<origemDe(b)?-1:origemDe(a)>origemDe(b)?1:((a.criado||'')<(b.criado||'')?-1:1)).map(c=>{const im=S.imoveis.find(i=>i.id===c.imovel_id),N=c.notas||[],camp=(S.camp||[]).find(x=>x.id===c.campanha_id);
+    return[origemDe(c),dh(c.criado),c.nome,c.tel,etN(c.etapa),nomeDe(c.corretor_id),camp?camp.nome:'',im?nomeImovel(im):'',dh(c.atendido_em),N.length,N.map(n=>`[${dh(n.em)}${n.por?' · '+n.por:''}] ${n.t}`).join('\n')].map(q).join(';')});
+  const per=periodoCad(),suf=per?`${per[0]==='0000-01-01'?'inicio':per[0]}-a-${per[1]==='9999-12-31'?'hoje':per[1]}`:hojeISO();
+  const csv='\ufeff'+[...resumo,head.map(q).join(';'),...linhas].join('\r\n'),a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));a.download=`leads-por-origem-${suf}.csv`;document.body.appendChild(a);a.click();a.remove();
+  toast(`Relatório por origem com ${L.length} leads baixado`)}
+$('lOrig').onclick=relatorioOrigem;
 
 /* ================= EQUIPE ================= */
 function rImport(){
