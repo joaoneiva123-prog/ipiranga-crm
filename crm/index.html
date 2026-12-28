@@ -1001,18 +1001,21 @@ function melhorarFoto(ctx,w,h){
   const o=new Uint8ClampedArray(d),k=.35,W4=w*4;
   for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){const p=(y*w+x)*4;for(let c=0;c<3;c++){const v=o[p+c],viz=(o[p+c-4]+o[p+c+4]+o[p+c-W4]+o[p+c+W4])/4;d[p+c]=v+k*(v-viz)}}
   ctx.putImageData(img,0,0)}
+let proxyFotoOk=null; // null = não testado · true/false = resultado da última tentativa
 async function fotoComMarca(src,max=1600,marca=true,melhorar=false){
-  let im=null;
+  let im=null;const local=src.startsWith('blob:')||src.startsWith('data:');
   try{im=await carregaImg(src)}catch(e){}
-  if(!im&&!src.startsWith('blob:')&&!src.startsWith('data:')){try{const s=(await sb.auth.getSession()).data.session;
+  // o navegador pode reaproveitar a foto já mostrada na galeria sem a permissão de cópia: tenta de novo sem cache
+  if(!im&&!local){try{im=await carregaImg(src+(src.includes('?')?'&':'?')+'cp='+Date.now())}catch(e){}}
+  if(!im&&!local){try{const s=(await sb.auth.getSession()).data.session;
     const r=await fetch(`${CFG.SUPABASE_URL}/functions/v1/foto?u=${encodeURIComponent(src)}`,{headers:{apikey:CFG.SUPABASE_ANON_KEY,Authorization:'Bearer '+(s?.access_token||CFG.SUPABASE_ANON_KEY)}});
-    if(r.ok){const b=await r.blob();im=await carregaImg(URL.createObjectURL(b))}}catch(e){}}
+    proxyFotoOk=r.ok;if(r.ok){const b=await r.blob();im=await carregaImg(URL.createObjectURL(b))}}catch(e){proxyFotoOk=false}}
   if(!im)return null;
   const k=Math.min(1,max/Math.max(im.width,im.height)),cv=document.createElement('canvas');cv.width=Math.round(im.width*k);cv.height=Math.round(im.height*k);
   const ctx=cv.getContext('2d');ctx.drawImage(im,0,0,cv.width,cv.height);
   if(melhorar&&!fotoNossa(src)){try{melhorarFoto(ctx,cv.width,cv.height)}catch(e){}}
   if(marca&&!fotoNossa(src))await desenhaMarca(ctx,cv.width,cv.height);
-  try{cv.toDataURL('image/jpeg',.1)}catch(e){return null}return cv}
+  try{cv.getContext('2d').getImageData(0,0,1,1)}catch(e){return null}return cv}
 /* baixar fotos individuais (com marca d'água) — liberado para todos */
 const nomeArq=t=>(t||'imovel').normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^\w]+/g,'-').replace(/^-|-$/g,'').toLowerCase().slice(0,50)||'imovel';
 /* ZIP simples (sem compressão) para baixar todas as fotos num arquivo só */
@@ -1026,19 +1029,26 @@ async function montarZip(files){const enc=new TextEncoder(),partes=[],central=[]
     central.push(c,nm);off+=30+nm.length+d.length}
   const tam=central.reduce((a,x)=>a+x.byteLength,0),e=new DataView(new ArrayBuffer(22));e.setUint32(0,0x06054b50,true);e.setUint16(8,files.length,true);e.setUint16(10,files.length,true);e.setUint32(12,tam,true);e.setUint32(16,off,true);
   return new Blob([...partes,...central,e],{type:'application/zip'})}
-async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);const arqs=[];let falha=0;
-  for(const k of ks){toast(ks.length>1?`Preparando foto ${arqs.length+falha+1} de ${ks.length}…`:'Preparando foto…');
-    const cv=await fotoComMarca(miFotos[k],2400,true);
-    if(!cv){falha++;continue}
-    const b=await new Promise(r=>cv.toBlob(r,'image/png'));if(!b){falha++;continue}
-    arqs.push(new File([b],`${base}-${String(k+1).padStart(2,'0')}.png`,{type:'image/png'}))}
-  if(!arqs.length){if(ks.length===1)window.open(miFotos[ks[0]],'_blank','noopener');return toast('O site de origem bloqueou essa foto — ela foi aberta em outra aba para salvar manualmente')}
-  // celular: abre o "Compartilhar" (dá para Salvar na Galeria / Fotos); computador: baixa os arquivos
+async function baixarFotos(ks){const i=miId?S.imoveis.find(x=>x.id===miId):null,base=nomeArq(i?.titulo||$('miTitulo')?.value);
+  const res=new Array(ks.length);let feitas=0,pos=0;
+  const um=async()=>{while(pos<ks.length){const j=pos++,k=ks[j];
+    try{const cv=await fotoComMarca(miFotos[k],1920,true);
+      if(cv){const b=await new Promise(r=>cv.toBlob(r,'image/png'));if(b)res[j]=new File([b],`${base}-${String(k+1).padStart(2,'0')}.png`,{type:'image/png'});cv.width=cv.height=0}}catch(e){}
+    feitas++;toast(ks.length>1?`Preparando fotos… ${feitas} de ${ks.length}`:'Preparando foto…')}};
+  await Promise.all([um(),um(),um()]);
+  const arqs=res.filter(Boolean),falha=ks.length-arqs.length;
+  const motivo=proxyFotoOk===false?'o "proxy de fotos" do Supabase não respondeu (precisa ser ativado)':'o site de origem (Jetimob) bloqueia a cópia';
+  if(!arqs.length){if(ks.length===1)window.open(miFotos[ks[0]],'_blank','noopener');
+    return sheet('⚠️ Não foi possível baixar',`<p style="margin:0 0 10px">${ks.length>1?'Nenhuma das fotos':'A foto não'} pôde ser preparada: ${motivo}.</p>${ks.length===1?'<p style="color:var(--muted);margin:0">Abri a foto em outra aba: segure o dedo sobre ela (celular) ou clique com o botão direito → <b>Salvar imagem</b>.</p>':''}`,null)}
+  const aviso=falha?` · ${falha} não ${falha>1?'puderam':'pôde'} ser baixada${falha>1?'s':''} (${motivo})`:'';
   const celular=/Android|iPhone|iPad|iPod/i.test(navigator.userAgent)||(navigator.maxTouchPoints>1&&/Mac/.test(navigator.platform));
-  if(celular&&navigator.canShare&&navigator.canShare({files:arqs})){try{await navigator.share({files:arqs});return toast(`${arqs.length} foto(s) prontas`+(falha?` · ${falha} bloqueada(s)`:''))}catch(e){if(e.name==='AbortError')return}}
-  const sai=arqs.length>1?new File([await montarZip(arqs)],`fotos-${base}.zip`,{type:'application/zip'}):arqs[0];
-  {const url=URL.createObjectURL(sai),a=document.createElement('a');a.href=url;a.download=sai.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),15000)}
-  toast((arqs.length>1?`${arqs.length} fotos baixadas num arquivo .zip`:'Foto baixada (PNG)')+(falha?` · ${falha} bloqueada(s) pelo site de origem`:''))}
+  if(celular&&navigator.canShare&&navigator.canShare({files:arqs})){
+    // o celular só abre o "Compartilhar" logo após um toque: por isso pede um segundo toque quando as fotos ficam prontas
+    return sheet('🖼️ Fotos prontas',`<p style="margin:0 0 8px"><b>${arqs.length}</b> foto${arqs.length>1?'s prontas':' pronta'}${aviso}.</p><p style="color:var(--muted);margin:0">Toque em <b>Salvar na galeria</b> e escolha <b>Salvar imagens</b> (iPhone) ou <b>Galeria / Fotos</b> (Android).</p>`,
+      async()=>{try{await navigator.share({files:arqs})}catch(e){if(e.name!=='AbortError'){baixarArquivo(arqs.length>1?new File([await montarZip(arqs)],`fotos-${base}.zip`):arqs[0])}}},'📲 Salvar na galeria')}
+  baixarArquivo(arqs.length>1?new File([await montarZip(arqs)],`fotos-${base}.zip`,{type:'application/zip'}):arqs[0]);
+  toast((arqs.length>1?`${arqs.length} fotos baixadas num arquivo .zip`:'Foto baixada (PNG)')+aviso)}
+function baixarArquivo(f){const url=URL.createObjectURL(f),a=document.createElement('a');a.href=url;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000)}
 $('miUp').addEventListener('change',async e=>{const fs=[...e.target.files];e.target.value='';if(!fs.length)return;const msg=t=>$('miUpMsg').textContent=t;let ok=0;
   for(let k=0;k<fs.length;k++){msg(`Enviando foto ${k+1} de ${fs.length}…`);
     try{const cv=await fotoComMarca(URL.createObjectURL(fs[k]),1600,true,$('miMelhorar').checked);const blob=await new Promise(r=>cv.toBlob(r,'image/jpeg',.85));
